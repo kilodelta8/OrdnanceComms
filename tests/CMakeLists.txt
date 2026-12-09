@@ -1,0 +1,14 @@
+add_executable(test_pace_router test_pace_router.cpp)
+target_link_libraries(test_pace_router PRIVATE ordnance_comms_core ordnance_warnings)
+add_test(NAME test_pace_router COMMAND test_pace_router)
+
+add_executable(test_emcon_guard test_emcon_guard.cpp)
+target_link_libraries(test_emcon_guard PRIVATE ordnance_comms_core ordnance_warnings)
+add_test(NAME test_emcon_guard COMMAND test_emcon_guard)
+
+add_executable(test_storage test_storage.cpp)
+target_link_libraries(test_storage PRIVATE ordnance_comms_core ordnance_warnings)
+add_test(NAME test_storage COMMAND test_storage)
+
+add_executable(mock_zmq_publisher mock_zmq_publisher.cpp)
+target_link_libraries(mock_zmq_publisher PRIVATE ${ORDNANCE_ZMQ_TARGET} ordnance_warnings)

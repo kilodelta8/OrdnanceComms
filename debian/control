@@ -1,0 +1,32 @@
+Source: ordnance-comms
+Section: comm
+Priority: optional
+Maintainer: kilodelta8 <maintainers@ordnanceos.org>
+Build-Depends:
+ debhelper (>= 13),
+ cmake (>= 3.20),
+ ninja-build,
+ pkg-config,
+ libzmq3-dev,
+ libsqlite3-dev,
+ libsdl2-dev,
+ libgl-dev,
+ nlohmann-json3-dev | cmake
+Standards-Version: 4.6.2
+Homepage: https://github.com/kilodelta8/OrdnanceComms
+Vcs-Browser: https://github.com/kilodelta8/OrdnanceComms
+Vcs-Git: https://github.com/kilodelta8/OrdnanceComms.git
+
+Package: ordnance-comms
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: ordnanced, ordnance-mesh, kilocw
+Description: OrdnanceOS unified multi-transport tactical messaging and PACE router
+ OrdnanceComms provides a single keyboard-first operator interface (Dear ImGui
+ desktop GUI and FTXUI terminal UI) and an intelligent PACE (Primary, Alternate,
+ Contingency, Emergency) packet router across off-grid tactical transports:
+ IP MANET (Doodle Labs, Microhard, AREDN, batman-adv), LoRa Mesh (Meshtastic
+ and MeshCore), and HF QRP CW via KiloCW and the ordnanced ZeroMQ bus.
+ .
+ Features strict Emission Control (EMCON) TX hard-lockouts, OPSEC GPS redaction,
+ SQLite3 local persistence, and scriptable CLI/daemon modes.

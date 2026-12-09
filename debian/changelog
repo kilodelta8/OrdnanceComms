@@ -1,0 +1,8 @@
+ordnance-comms (0.1.0~alpha1-1) unstable; urgency=medium
+
+  * Initial v0.1.0-alpha foundational release for OrdnanceOS.
+  * Unified C++20 PACE multi-transport router (IP MANET, Meshtastic, MeshCore, KiloCW HF).
+  * Strict EMCON enforcement via /run/ordnance/emcon.state and ordnanced ZeroMQ bus.
+  * Dual-mode Dear ImGui (SDL2/OpenGL) desktop GUI, FTXUI terminal UI, daemon, and CLI.
+
+ -- kilodelta8 <maintainers@ordnanceos.org>  Wed, 09 Dec 2026 17:15:00 -0500

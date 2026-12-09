@@ -1,0 +1,21 @@
+[Unit]
+Description=OrdnanceComms Unified Multi-Transport Tactical Messaging & PACE Router
+Documentation=https://github.com/kilodelta8/OrdnanceComms
+After=network-online.target ordnanced.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ordnance-comms --daemon --config /etc/ordnance/comms.toml
+Restart=on-failure
+RestartSec=3
+User=root
+RuntimeDirectory=ordnance
+StateDirectory=ordnance
+Environment=XDG_DATA_HOME=/var/lib/ordnance
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ordnance /run/ordnance
+
+[Install]
+WantedBy=multi-user.target

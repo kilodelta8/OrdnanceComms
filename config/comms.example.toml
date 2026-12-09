@@ -1,0 +1,63 @@
+# OrdnanceComms Configuration (v0.1.0-alpha)
+# Installed to /etc/ordnance/comms.toml; override per-operator at ~/.config/ordnance/comms.toml
+# Operator callsign & grid are automatically loaded from /etc/ordnance/operator.toml.
+
+[general]
+# Leave db_path unset to use ~/.local/share/ordnance/comms.sqlite3
+# db_path = "/var/lib/ordnance/comms.sqlite3"
+emcon_state_file = "/run/ordnance/emcon.state"
+default_channel = "PRIMARY"
+opsec_redact_gps = false
+
+[ipc]
+enabled = true
+# ordnanced ZeroMQ Unix Domain Sockets (Linux)
+sub_endpoint = "ipc:///run/ordnance/bus.pub.sock"
+pub_endpoint = "ipc:///run/ordnance/bus.sub.sock"
+req_endpoint = "ipc:///run/ordnance/control.req.sock"
+# Automatic TCP fallback for macOS / local dev testing
+fallback_sub_endpoint = "tcp://127.0.0.1:5555"
+fallback_pub_endpoint = "tcp://127.0.0.1:5556"
+reconnect_interval_ms = 1000
+
+[pace]
+# P = Primary, A = Alternate, C = Contingency, E = Emergency
+order = ["ip_manet", "meshtastic", "meshcore", "hf_cw"]
+ack_timeout_sec = 15
+max_retries = 3
+failover_enabled = true
+
+[transports.ip_manet]
+enabled = true
+# Supports bat0 (batman-adv), eth0, wlan0, usb0 (Doodle Labs / Microhard / AREDN)
+interface = "bat0"
+multicast_group = "239.255.73.88"
+port = 47388
+beacon_interval_sec = 30
+enable_loopback = true
+# Optional static unicast tactical peers (host:port)
+peers = [
+    # "10.10.1.2:47388",
+    # "10.10.1.3:47388"
+]
+
+[transports.meshtastic]
+enabled = true
+serial_device = "/dev/ttyUSB0"
+baud_rate = 115200
+use_ordnance_mesh_bridge = true
+channel_index = 0
+
+[transports.meshcore]
+enabled = true
+serial_device = "/dev/ttyACM0"
+baud_rate = 115200
+companion_mode = true
+
+[transports.hf_cw]
+enabled = true
+# Bridges to KiloCW via ordnanced (ordnance.rf.decoded / ordnance.rf.tx)
+wpm = 18
+max_burst_chars = 120
+prosign_framing = true
+prefix_callsign = true

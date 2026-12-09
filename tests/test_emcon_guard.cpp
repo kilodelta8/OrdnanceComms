@@ -1,0 +1,101 @@
+#include <cassert>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <string>
+
+#include "ordnance/comms/core/Config.hpp"
+#include "ordnance/comms/core/EmconGuard.hpp"
+#include "ordnance/comms/core/PaceRouter.hpp"
+#include "ordnance/comms/core/Storage.hpp"
+#include "ordnance/comms/transports/IpManetTransport.hpp"
+
+using namespace ordnance::comms;
+
+namespace {
+
+void writeFile(const std::filesystem::path& p, const std::string& content) {
+    std::ofstream ofs(p, std::ios::trunc);
+    ofs << content;
+    ofs.flush();
+}
+
+}  // namespace
+
+int main() {
+    const auto tmp_dir = std::filesystem::temp_directory_path();
+    const auto emcon_file = tmp_dir / "ordnance_test_emcon.state";
+    std::filesystem::remove(emcon_file);
+
+    // 1. Default state when file absent -> EMCON_NORMAL (TX allowed)
+    auto emcon = std::make_shared<EmconGuard>(emcon_file.string());
+    assert(emcon->level() == EmconLevel::NORMAL);
+    assert(emcon->isTxAllowed());
+
+    int observer_hits = 0;
+    emcon->addObserver([&](EmconLevel, const std::string&) {
+        ++observer_hits;
+    });
+
+    // 2. Write EMCON_SILENT to file -> immediately blocks TX
+    writeFile(emcon_file, "EMCON_SILENT\n");
+    assert(!emcon->isTxAllowed());
+    assert(emcon->level() == EmconLevel::SILENT);
+    assert(observer_hits >= 1);
+
+    // 3. Verify PaceRouter AND IpManetTransport hard-block TX under EMCON_SILENT
+    Config cfg;
+    cfg.op.callsign = "KD8EMCON";
+    cfg.emcon_state_file = emcon_file.string();
+    cfg.ip_manet.port = 0;  // ephemeral
+
+    auto storage = std::make_shared<Storage>();
+    assert(storage->open(":memory:"));
+
+    PaceRouter router(cfg, emcon, storage);
+    auto manet = std::make_shared<IpManetTransport>();
+    router.registerTransport(manet);
+    router.initializeTransports();
+
+    // Direct driver-level check
+    CommsMessage direct_msg;
+    direct_msg.msg_id = "DIRECT-1";
+    direct_msg.payload = "SHOULD NOT TRANSMIT";
+    const SendResult driver_res = manet->send(direct_msg);
+    assert(!driver_res.ok);
+    assert(driver_res.resulting_state == DeliveryState::BLOCKED_EMCON);
+    assert(manet->metrics().emcon_blocked_count == 1);
+
+    // Router-level check
+    CommsMessage routed_msg;
+    routed_msg.payload = "BLOCKED BY EMCON";
+    const CommsMessage r = router.sendMessage(routed_msg);
+    assert(r.state == DeliveryState::BLOCKED_EMCON);
+
+    auto stored = storage->getMessage(r.msg_id);
+    assert(stored.has_value());
+    assert(stored->state == DeliveryState::BLOCKED_EMCON);
+
+    // 4. RECEIVE_ONLY via JSON payload also hard-blocks TX
+    writeFile(emcon_file, R"({"level":"RECEIVE_ONLY"})");
+    assert(!emcon->isTxAllowed());
+    assert(emcon->level() == EmconLevel::RECEIVE_ONLY);
+
+    // 5. EMCON_LOW allows TX and sets isLowPower()
+    writeFile(emcon_file, "EMCON_LOW\n");
+    assert(emcon->isTxAllowed());
+    assert(emcon->isLowPower());
+
+    // 6. ZMQ IPC event override to EMCON_SILENT blocks TX immediately
+    emcon->updateFromRawPayload(R"({"state":"EMCON_SILENT"})", "zmq:ordnance.sys.emcon");
+    assert(!emcon->isTxAllowed());
+    assert(emcon->level() == EmconLevel::SILENT);
+
+    // Cleanup
+    router.shutdownTransports();
+    std::filesystem::remove(emcon_file);
+
+    std::cout << "[PASS] test_emcon_guard\n";
+    return 0;
+}

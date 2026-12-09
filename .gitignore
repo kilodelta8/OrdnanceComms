@@ -1,0 +1,15 @@
+build/
+cmake-build-*/
+vendor/
+*.deb
+*.buildinfo
+*.changes
+*.ddeb
+.DS_Store
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+compile_commands.json

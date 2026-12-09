@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=OrdnanceComms
+GenericName=Tactical Multi-Transport Messenger
+Comment=Unified PACE tactical messaging, telemetry, and packet router for OrdnanceOS (IP MANET, LoRa Mesh, HF CW)
+Exec=/usr/bin/ordnance-comms --gui
+Icon=ordnance-comms
+Terminal=false
+Categories=Network;HamRadio;Utility;
+Keywords=ordnance;comms;pace;manet;meshtastic;meshcore;kilocw;emcon;radio;tactical;
+StartupNotify=true
+X-OrdnanceOS-Category=Comms
+X-OrdnanceOS-ControlCenter=true
