@@ -1,3 +1,19 @@
+/**
+ * @file        src/core/EmconGuard.cpp
+ * @brief       Emission Control (EMCON) state file watcher and ZMQ override implementation.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Performs zero-race-window synchronous verification of /run/ordnance/emcon.state before
+ * every transmit gate check and parses both plain-text and JSON EMCON payloads.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #include "ordnance/comms/core/EmconGuard.hpp"
 
 #include <chrono>

@@ -1,3 +1,19 @@
+/**
+ * @file        src/core/Config.cpp
+ * @brief       Implementation of TOML configuration parsing for operator and comms profiles.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Uses toml++ to layer system (/etc/ordnance/), user (~/.config/ordnance/), environment,
+ * and CLI configuration overrides cleanly with offline-first fallbacks.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #include "ordnance/comms/core/Config.hpp"
 
 #include <cstdlib>
@@ -21,7 +37,6 @@ void loadOperatorToml(const std::filesystem::path& path, OperatorConfig& op) {
     }
     try {
         auto tbl = toml::parse_file(path.string());
-        // Support both top-level keys and [operator] table
         const toml::table* section = tbl["operator"].as_table();
         const toml::table& src = section ? *section : tbl;
 
@@ -110,12 +125,21 @@ void loadCommsToml(const std::filesystem::path& path, Config& cfg) {
             if (auto* manet = (*transports)["ip_manet"].as_table()) {
                 if (auto v = (*manet)["enabled"].value<bool>()) cfg.ip_manet.enabled = *v;
                 if (auto v = (*manet)["interface"].value<std::string>()) cfg.ip_manet.interface_name = *v;
+                if (auto v = (*manet)["bind_address"].value<std::string>()) cfg.ip_manet.bind_address = *v;
                 if (auto v = (*manet)["multicast_group"].value<std::string>()) cfg.ip_manet.multicast_group = *v;
                 if (auto v = (*manet)["port"].value<int64_t>()) cfg.ip_manet.port = static_cast<uint16_t>(*v);
                 if (auto v = (*manet)["beacon_interval_sec"].value<int64_t>()) {
                     cfg.ip_manet.beacon_interval_sec = static_cast<int>(*v);
                 }
                 if (auto v = (*manet)["enable_loopback"].value<bool>()) cfg.ip_manet.enable_loopback = *v;
+                if (auto v = (*manet)["require_ack"].value<bool>()) cfg.ip_manet.require_ack = *v;
+                if (auto v = (*manet)["ack_timeout_ms"].value<int64_t>()) {
+                    cfg.ip_manet.ack_timeout_ms = static_cast<int>(*v);
+                }
+                if (auto v = (*manet)["max_retries"].value<int64_t>()) {
+                    cfg.ip_manet.max_retries = static_cast<int>(*v);
+                }
+                if (auto v = (*manet)["mgmt_ip"].value<std::string>()) cfg.ip_manet.mgmt_ip = *v;
                 if (auto* peers = (*manet)["peers"].as_array()) {
                     cfg.ip_manet.peers.clear();
                     for (const auto& p : *peers) {
@@ -185,7 +209,6 @@ Config Config::load(
     Config cfg;
     cfg.db_path = defaultDbPath();
 
-    // 1. Load operator identity (/etc/ordnance/operator.toml, env override, explicit override)
     loadOperatorToml("/etc/ordnance/operator.toml", cfg.op);
     if (const char* env_op = std::getenv("ORDNANCE_OPERATOR_CONFIG"); env_op && *env_op) {
         loadOperatorToml(env_op, cfg.op);
@@ -194,7 +217,6 @@ Config Config::load(
         loadOperatorToml(operator_override_path, cfg.op);
     }
 
-    // 2. Load system comms config -> user comms config -> env/CLI override
     loadCommsToml("/etc/ordnance/comms.toml", cfg);
     loadCommsToml(defaultUserConfigPath(), cfg);
     if (const char* env_comms = std::getenv("ORDNANCE_COMMS_CONFIG"); env_comms && *env_comms) {

@@ -1,19 +1,43 @@
-#include <cassert>
+/**
+ * @file        tests/test_storage.cpp
+ * @brief       Unit tests for SQLite3 Storage persistence, deduplication, outbox, and CBOR.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Validates default channel seeding, message state transitions (QUEUED -> TX_SENT -> ACKED),
+ * duplicate msg_id suppression, outbox retry tracking, peer upserts, and CBOR round-trip.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
+#include <cstdlib>
 #include <iostream>
 
 #include "ordnance/comms/core/Message.hpp"
 #include "ordnance/comms/core/Storage.hpp"
 
+#define REQUIRE(cond)                                                              \
+    do {                                                                           \
+        if (!(cond)) {                                                             \
+            std::cerr << "[FAIL] " << __FILE__ << ":" << __LINE__ << ": " #cond "\n"; \
+            std::exit(1);                                                          \
+        }                                                                          \
+    } while (0)
+
 using namespace ordnance::comms;
 
 int main() {
     Storage storage;
-    assert(storage.open(":memory:"));
-    assert(storage.isOpen());
+    REQUIRE(storage.open(":memory:"));
+    REQUIRE(storage.isOpen());
 
     // Default channels seeded
     const auto channels = storage.getChannels();
-    assert(channels.size() >= 6);
+    REQUIRE(channels.size() >= 6);
 
     // Save message & check deduplication
     CommsMessage m;
@@ -29,34 +53,34 @@ int main() {
     m.payload = "SQLITE STORAGE CHECK GRID EM79";
     m.position = GeoPoint{39.1031, -84.5120, 147.0};
 
-    assert(storage.saveMessage(m));
-    assert(!storage.saveMessage(m));  // Duplicate ignored
-    assert(storage.hasMessage(m.msg_id));
-    assert(storage.messageCount() == 1);
+    REQUIRE(storage.saveMessage(m));
+    REQUIRE(!storage.saveMessage(m));  // Duplicate ignored
+    REQUIRE(storage.hasMessage(m.msg_id));
+    REQUIRE(storage.messageCount() == 1);
 
     // State transitions: QUEUED -> TX_SENT -> ACKED
-    assert(storage.updateMessageState(m.msg_id, DeliveryState::TX_SENT, TransportType::MESHTASTIC));
+    REQUIRE(storage.updateMessageState(m.msg_id, DeliveryState::TX_SENT, TransportType::MESHTASTIC));
     auto loaded = storage.getMessage(m.msg_id);
-    assert(loaded.has_value());
-    assert(loaded->state == DeliveryState::TX_SENT);
-    assert(loaded->actual_transport == TransportType::MESHTASTIC);
-    assert(loaded->position.has_value());
+    REQUIRE(loaded.has_value());
+    REQUIRE(loaded->state == DeliveryState::TX_SENT);
+    REQUIRE(loaded->actual_transport == TransportType::MESHTASTIC);
+    REQUIRE(loaded->position.has_value());
 
-    assert(storage.updateMessageState(m.msg_id, DeliveryState::ACKED));
+    REQUIRE(storage.updateMessageState(m.msg_id, DeliveryState::ACKED));
     loaded = storage.getMessage(m.msg_id);
-    assert(loaded.has_value());
-    assert(loaded->state == DeliveryState::ACKED);
+    REQUIRE(loaded.has_value());
+    REQUIRE(loaded->state == DeliveryState::ACKED);
 
     // Outbox lifecycle
-    assert(storage.enqueueOutbox(m.msg_id, "Temporary link drop"));
-    assert(storage.outboxDepth() == 1);
+    REQUIRE(storage.enqueueOutbox(m.msg_id, "Temporary link drop"));
+    REQUIRE(storage.outboxDepth() == 1);
     const auto pending = storage.getPendingOutbox(nowUtcSeconds() + 5);
-    assert(pending.size() == 1);
-    assert(pending[0].msg_id == m.msg_id);
+    REQUIRE(pending.size() == 1);
+    REQUIRE(pending[0].msg_id == m.msg_id);
 
-    assert(storage.recordOutboxAttempt(m.msg_id, nowUtcSeconds() + 30, "Retry 1"));
-    assert(storage.dequeueOutbox(m.msg_id));
-    assert(storage.outboxDepth() == 0);
+    REQUIRE(storage.recordOutboxAttempt(m.msg_id, nowUtcSeconds() + 30, "Retry 1"));
+    REQUIRE(storage.dequeueOutbox(m.msg_id));
+    REQUIRE(storage.outboxDepth() == 0);
 
     // Peer persistence
     PeerInfo peer;
@@ -67,17 +91,17 @@ int main() {
     peer.rssi_dbm = -74;
     peer.hop_count = 1;
     peer.last_seen_utc = nowUtcSeconds();
-    assert(storage.upsertPeer(peer));
-    assert(storage.peerCount() == 1);
+    REQUIRE(storage.upsertPeer(peer));
+    REQUIRE(storage.peerCount() == 1);
     const auto peers = storage.getPeers();
-    assert(peers.size() == 1 && peers[0].callsign == "W8OPS");
+    REQUIRE(peers.size() == 1 && peers[0].callsign == "W8OPS");
 
     // CBOR round-trip verification
     const auto cbor = m.toCbor();
     const CommsMessage decoded = CommsMessage::fromCbor(cbor);
-    assert(decoded.msg_id == m.msg_id);
-    assert(decoded.payload == m.payload);
-    assert(decoded.position.has_value());
+    REQUIRE(decoded.msg_id == m.msg_id);
+    REQUIRE(decoded.payload == m.payload);
+    REQUIRE(decoded.position.has_value());
 
     storage.close();
     std::cout << "[PASS] test_storage\n";

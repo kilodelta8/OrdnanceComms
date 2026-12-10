@@ -1,3 +1,19 @@
+/**
+ * @file        include/ordnance/comms/core/Message.hpp
+ * @brief       Canonical CommsMessage / OrdnancePacket schema, JSON/CBOR serialization, and CW formatter.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Defines normalized message, peer, channel, priority, transport, delivery-state, and
+ * EMCON enums shared across all OrdnanceComms transports, SQLite persistence, IPC, and UIs.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #pragma once
 
 #include <cstdint>

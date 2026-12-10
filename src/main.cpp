@@ -1,3 +1,20 @@
+/**
+ * @file        src/main.cpp
+ * @brief       Unified CLI, GUI, TUI, daemon, and --sitrep entrypoint for OrdnanceComms.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Boots Config, EmconGuard, SQLite Storage, OrdnancedClient ZMQ IPC, and all four
+ * tactical transport drivers into PaceRouter. Dispatches --gui, --tui, --daemon,
+ * --send, --sitrep, --scan-ports, and --status [--json] cleanly across Linux and macOS.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -15,7 +32,9 @@
 #include "ordnance/comms/core/Message.hpp"
 #include "ordnance/comms/core/PaceRouter.hpp"
 #include "ordnance/comms/core/Storage.hpp"
+#include "ordnance/comms/hal/PosixSerialPort.hpp"
 #include "ordnance/comms/ipc/OrdnancedClient.hpp"
+#include "ordnance/comms/protocol/BrevityCodec.hpp"
 #include "ordnance/comms/transports/IpManetTransport.hpp"
 #include "ordnance/comms/transports/KiloCwTransport.hpp"
 #include "ordnance/comms/transports/MeshCoreTransport.hpp"
@@ -37,7 +56,9 @@ enum class RunMode {
     TUI,
     DAEMON,
     SEND,
-    STATUS
+    SITREP,
+    STATUS,
+    SCAN_PORTS
 };
 
 struct CliOptions {
@@ -55,6 +76,16 @@ struct CliOptions {
     std::string emcon_override;
     std::string zmq_sub_override;
     std::string zmq_pub_override;
+
+    // Structured --sitrep parameters
+    std::string sitrep_status{"GREEN"};
+    std::string sitrep_grid;
+    int sitrep_pers{1};
+    int sitrep_fuel{100};
+    int sitrep_water{100};
+    int sitrep_battery{100};
+    std::string sitrep_comms{"P-OK A-OK"};
+    std::string sitrep_notes;
 };
 
 void printHelp() {
@@ -68,14 +99,22 @@ void printHelp() {
               << "  --tui                 Force FTXUI terminal interface\n"
               << "  --daemon              Run headless background router + ZeroMQ bridge\n"
               << "  --send <MESSAGE>      One-shot transmit and exit\n"
-              << "  --status              Print transport, EMCON, and queue health report\n\n"
+              << "  --sitrep              Compose and transmit a structured tactical SITREP\n"
+              << "  --status              Print transport, EMCON, and queue health report\n"
+              << "  --scan-ports          Enumerate connected LoRa/USB serial radio devices\n\n"
               << "Options:\n"
-              << "  --json                Output machine-readable JSON (with --status or --send)\n"
+              << "  --json                Output machine-readable JSON\n"
               << "  --channel <NAME>      Target tactical channel (default: PRIMARY)\n"
               << "  --recipient <ID>      Recipient callsign/node or ALL (default: ALL)\n"
               << "  --transport <TYPE>    AUTO|IP_MANET|MESHTASTIC|MESHCORE|HF_CW|LOCAL_BUS\n"
               << "  --priority <LEVEL>    ROUTINE|PRIORITY|IMMEDIATE|FLASH\n"
               << "  --attach-gps          Attach latest GPS fix (honors OPSEC redaction)\n"
+              << "  --status-code <CODE>  SITREP status: GREEN|AMBER|RED|BLACK (also --sitrep-status)\n"
+              << "  --grid <GRID>         Maidenhead/MGRS grid square (e.g., EM79PR)\n"
+              << "  --pers <N>            Personnel count (for --sitrep)\n"
+              << "  --fuel <PCT>          Fuel percentage 0-100 (for --sitrep)\n"
+              << "  --water <PCT>         Water percentage 0-100 (for --sitrep)\n"
+              << "  --notes <TEXT>        Short tactical remarks (for --sitrep)\n"
               << "  --config <PATH>       Path to comms.toml override\n"
               << "  --operator-config <P> Path to operator.toml override\n"
               << "  --db <PATH>           Override SQLite database path\n"
@@ -130,8 +169,42 @@ int main(int argc, char* argv[]) {
             opt.mode = RunMode::DAEMON;
         } else if (arg == "--send") {
             opt.mode = RunMode::SEND;
+        } else if (arg == "--sitrep") {
+            opt.mode = RunMode::SITREP;
+        } else if (arg == "--scan-ports") {
+            opt.mode = RunMode::SCAN_PORTS;
         } else if (arg == "--status") {
-            opt.mode = RunMode::STATUS;
+            // Context-aware: if --sitrep was already set and next arg is GREEN/AMBER/RED/BLACK,
+            // treat `--status GREEN` as the SITREP status code (matching CLI spec).
+            if (opt.mode == RunMode::SITREP && i + 1 < argc && argv[i + 1][0] != '-') {
+                opt.sitrep_status = argv[++i];
+            } else {
+                opt.mode = RunMode::STATUS;
+            }
+        } else if (arg == "--status-code" || arg == "--sitrep-status") {
+            if (!nextVal(opt.sitrep_status)) return 2;
+        } else if (arg == "--grid") {
+            if (!nextVal(opt.sitrep_grid)) return 2;
+        } else if (arg == "--pers") {
+            std::string tmp;
+            if (!nextVal(tmp)) return 2;
+            opt.sitrep_pers = std::atoi(tmp.c_str());
+        } else if (arg == "--fuel") {
+            std::string tmp;
+            if (!nextVal(tmp)) return 2;
+            opt.sitrep_fuel = std::atoi(tmp.c_str());
+        } else if (arg == "--water") {
+            std::string tmp;
+            if (!nextVal(tmp)) return 2;
+            opt.sitrep_water = std::atoi(tmp.c_str());
+        } else if (arg == "--battery") {
+            std::string tmp;
+            if (!nextVal(tmp)) return 2;
+            opt.sitrep_battery = std::atoi(tmp.c_str());
+        } else if (arg == "--comms") {
+            if (!nextVal(opt.sitrep_comms)) return 2;
+        } else if (arg == "--notes") {
+            if (!nextVal(opt.sitrep_notes)) return 2;
         } else if (arg == "--json") {
             opt.json_output = true;
         } else if (arg == "--attach-gps") {
@@ -167,7 +240,31 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    // Load configuration
+    if (opt.mode == RunMode::SCAN_PORTS) {
+        const auto ports = SerialEnumerator::scanPorts();
+        if (opt.json_output) {
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& p : ports) {
+                arr.push_back({
+                    {"device", p.device_path},
+                    {"vid", p.vid},
+                    {"pid", p.pid},
+                    {"chip", p.chip_family},
+                    {"description", p.description},
+                    {"known_lora_bridge", p.is_known_lora_bridge}
+                });
+            }
+            std::cout << arr.dump(2) << "\n";
+        } else if (ports.empty()) {
+            std::cout << "No USB serial LoRa radio ports detected.\n";
+        } else {
+            for (const auto& p : ports) {
+                std::cout << p.device_path << "  [" << p.description << "]\n";
+            }
+        }
+        return 0;
+    }
+
     Config cfg = Config::load(opt.config_path, opt.operator_config_path);
     if (!opt.db_override.empty()) cfg.db_path = opt.db_override;
     if (!opt.emcon_override.empty()) cfg.emcon_state_file = opt.emcon_override;
@@ -180,7 +277,6 @@ int main(int argc, char* argv[]) {
         cfg.ipc.fallback_pub_endpoint = opt.zmq_pub_override;
     }
 
-    // Core subsystems
     auto emcon = std::make_shared<EmconGuard>(cfg.emcon_state_file);
     auto storage = std::make_shared<Storage>();
     if (!storage->open(cfg.db_path)) {
@@ -222,6 +318,40 @@ int main(int argc, char* argv[]) {
                           << " (" << m.status_detail << ", Q=" << m.linkQualityPercent() << "%)\n";
             }
         }
+    } else if (opt.mode == RunMode::SITREP) {
+        BrevityReport rep;
+        rep.type = BrevityType::SITREP;
+        rep.priority = priorityFromString(opt.priority);
+        rep.callsign = cfg.op.callsign;
+        rep.grid_square = opt.sitrep_grid.empty() ? cfg.op.grid_square : opt.sitrep_grid;
+        rep.status = BrevityCodec::tacticalStatusFromString(opt.sitrep_status);
+        rep.personnel_count = static_cast<uint16_t>(std::max(0, opt.sitrep_pers));
+        rep.fuel_pct = static_cast<uint8_t>(std::clamp(opt.sitrep_fuel, 0, 100));
+        rep.water_pct = static_cast<uint8_t>(std::clamp(opt.sitrep_water, 0, 100));
+        rep.battery_pct = static_cast<uint8_t>(std::clamp(opt.sitrep_battery, 0, 100));
+        rep.comms_status = opt.sitrep_comms;
+        rep.notes = !opt.sitrep_notes.empty() ? opt.sitrep_notes : opt.message;
+        rep.opsec_redacted = router->opsecRedactGps();
+
+        const auto bin = BrevityCodec::encodeBinary(rep, rep.opsec_redacted);
+        const CommsMessage result = router->sendBrevityReport(
+            rep,
+            opt.channel,
+            transportFromString(opt.transport));
+
+        if (opt.json_output) {
+            nlohmann::json out = result.toJson();
+            out["brevity_binary_bytes"] = bin.size();
+            out["brevity_cw_chars"] = result.payload.size();
+            std::cout << out.dump(2) << "\n";
+        } else {
+            std::cout << "[" << toString(result.state) << "] SITREP " << result.msg_id
+                      << " via " << toString(result.actual_transport)
+                      << " (bin=" << bin.size() << "/180B, cw=" << result.payload.size() << "/120c)\n"
+                      << "  " << result.payload << "\n";
+        }
+        if (result.state == DeliveryState::BLOCKED_EMCON) exit_code = 3;
+        else if (result.state == DeliveryState::FAILED) exit_code = 1;
     } else if (opt.mode == RunMode::SEND) {
         if (opt.message.empty()) {
             std::cerr << "Error: --send requires a message payload.\n";
@@ -246,11 +376,8 @@ int main(int argc, char* argv[]) {
                           << result.msg_id << " via " << toString(result.actual_transport)
                           << " on #" << result.channel << "\n";
             }
-            if (result.state == DeliveryState::BLOCKED_EMCON) {
-                exit_code = 3;
-            } else if (result.state == DeliveryState::FAILED) {
-                exit_code = 1;
-            }
+            if (result.state == DeliveryState::BLOCKED_EMCON) exit_code = 3;
+            else if (result.state == DeliveryState::FAILED) exit_code = 1;
         }
     } else if (opt.mode == RunMode::DAEMON) {
         std::signal(SIGINT, handleSignal);

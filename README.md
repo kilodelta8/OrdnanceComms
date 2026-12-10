@@ -1,137 +1,102 @@
-# OrdnanceComms (`v0.1.0-alpha`)
+<!--
+  @file        README.md
+  @brief       OrdnanceComms v0.2.0-alpha architecture, brand showcase, hardware drivers, and build guide.
+  @author      John S. Durham
+  @date        2026-12-10
+  @version     0.2.0-alpha
+  @copyright   GNU General Public License v3.0 (GPL-3.0)
+  @details     Main documentation page indexed by Doxygen (USE_MDFILE_AS_MAINPAGE) and GitHub.
+-->
 
-**OrdnanceComms** is the unified multi-transport tactical messaging, telemetry, and **P.A.C.E.** (Primary, Alternate, Contingency, Emergency) packet router for **OrdnanceOS**. Built in modern **C++20** with zero cloud dependencies, it provides a single low-light, keyboard-first operator interface (both desktop GUI and headless TUI) across heterogeneous off-grid RF and IP networks.
+<p align="center">
+  <img src="assets/logo/ordnance-comms-logo.png" alt="OrdnanceComms Emblem" width="280">&nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="assets/icons/ordnance-comms.png" alt="OrdnanceComms App Icon" width="72">
+</p>
 
----
+<h1 align="center">OrdnanceComms (<code>v0.2.0-alpha</code>)</h1>
 
-## Architecture Overview
+<p align="center">
+  <strong>Unified Multi-Transport Tactical Messaging, Telemetry &amp; P.A.C.E. Router for OrdnanceOS</strong>
+</p>
 
-```text
-+-----------------------------------------------------------------------+
-|  Operator Interfaces:  Dear ImGui + SDL2 (--gui)  |  FTXUI (--tui)    |
-|                        CLI (--send / --status)    |  Daemon (--daemon)|
-+-----------------------------------+-----------------------------------+
-                                    |
-                    +---------------v---------------+
-                    |          PaceRouter           |
-                    |  Auto-PACE Failover & Manual  |
-                    |  Dedup | OPSEC GPS Redaction  |
-                    +-------+---------------+-------+
-                            |               |
-          +-----------------+               +-----------------+
-          v                                                   v
-+--------------------+                              +--------------------+
-|     EmconGuard     |                              |  SQLite3 Storage   |
-| /run/ordnance/     |                              |  Channels / Peers  |
-|   emcon.state      |                              |  Messages / Outbox |
-| + ZMQ emcon events |                              +--------------------+
-+---------+----------+
-          | (Hard TX Lockout Gate inside Router AND every Driver)
-          v
-+-----------------------------------------------------------------------+
-|                      Transport Driver Layer                           |
-|  [P] IpManetTransport   : UDP Multicast + Unicast (Doodle/Microhard)  |
-|  [A] MeshtasticTransport: POSIX Serial (0x94C3) / OrdnanceMesh ZMQ    |
-|  [C] MeshCoreTransport  : POSIX Serial Companion Framing (0x3C/0x3E)  |
-|  [E] KiloCwTransport    : HF QRP CW via ordnanced (ordnance.rf.*)     |
-+-----------------------------------------------------------------------+
-```
-
-### Strict Emission Control (EMCON) Compliance
-Before any outbound packet leaves the router **and** again inside every transport driver's `send()` method, `EmconGuard` synchronously verifies `/run/ordnance/emcon.state` and live `ordnance.sys.emcon` ZeroMQ updates. Under `EMCON_SILENT` or `RECEIVE_ONLY`:
-- All RF/IP transmissions are hard-blocked (`DeliveryState::BLOCKED_EMCON`).
-- Both GUI and TUI display a high-visibility red **EMCON LOCKOUT** banner and disable transmit triggers.
-- CLI `--send` exits with status code `3` and logs `BLOCKED_EMCON` in SQLite.
+<p align="center">
+  <a href="https://github.com/kilodelta8/OrdnanceComms/releases/latest"><img src="https://img.shields.io/badge/Linux_.deb-amd64_%7C_arm64-4B5320?style=flat-square" alt="Linux .deb amd64/arm64"></a>
+  <a href="https://github.com/kilodelta8/OrdnanceComms/releases/latest"><img src="https://img.shields.io/badge/macOS-arm64_%7C_x86__64-556B2F?style=flat-square" alt="macOS arm64/x86_64"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-FFB000?style=flat-square" alt="License GPL-3.0"></a>
+  <a href="https://kilodelta8.github.io/OrdnanceComms/"><img src="https://img.shields.io/badge/Docs-GitHub_Pages-4B5320?style=flat-square" alt="GitHub Pages Docs"></a>
+</p>
 
 ---
 
-## `ordnanced` ZeroMQ IPC Specification
+**OrdnanceComms** is the unified multi-transport tactical messaging, telemetry, and **P.A.C.E.** (Primary, Alternate, Contingency, Emergency) packet router for **OrdnanceOS**. Built in modern **C++20** with zero cloud dependencies, it delivers a single low-light, keyboard-first operator interface (desktop GUI + headless TUI) across off-grid IP MANET, LoRa Mesh, and HF QRP CW links.
 
-Default Linux sockets use Unix Domain Sockets under `/run/ordnance/` with automatic TCP loopback fallback (`127.0.0.1:5555` / `5556`) on macOS and development hosts:
-
-| Direction | Topic | Description |
-|---|---|---|
-| **SUB** | `ordnance.sys.emcon` | Real-time EMCON state updates (`EMCON_NORMAL`, `EMCON_LOW`, `RECEIVE_ONLY`, `EMCON_SILENT` or JSON) |
-| **SUB** | `ordnance.rf.decoded` | Decoded Morse code frames from `KiloCW` routed into `#KILOCW-HF` |
-| **SUB** | `ordnance.mesh.rx` | Inbound LoRa packets forwarded by `OrdnanceMesh` |
-| **SUB** | `ordnance.gps.fix` | Live node GPS fix (`lat`, `lon`, `alt_m`) for optional position beacons |
-| **PUB** | `ordnance.comms.tx` | Outbound message telemetry for `OrdnanceControlCenter` |
-| **PUB** | `ordnance.rf.tx` | Sanitized, prosign-framed CW bursts (`AR` / `K`) dispatched to `KiloCW` |
-| **PUB** | `ordnance.mesh.tx` | Outbound LoRa frames dispatched to `OrdnanceMesh` |
+**Project Portal & Interactive PACE Simulator:** [https://kilodelta8.github.io/OrdnanceComms/](https://kilodelta8.github.io/OrdnanceComms/)
 
 ---
 
-## Configuration
+## Key Capabilities (`v0.2.0-alpha`)
 
-1. **Operator Identity:** `/etc/ordnance/operator.toml` (override with `ORDNANCE_OPERATOR_CONFIG` or `--operator-config`)
-2. **Comms Profile:** `/etc/ordnance/comms.toml` and `~/.config/ordnance/comms.toml` (see [comms.example.toml](config/comms.example.toml))
+- **Cross-Platform Hardware Serial HAL (`PosixSerialPort`):** Zero-dependency POSIX `termios` + `poll()` raw 8N1 driver supporting `9600..921600` baud, exponential backoff hot-plug reconnection, and USB VID/PID discovery (`CP210x`, `CH340/CH9102`, `FTDI`, `ESP32-S3`, `RAK/nRF52`) across Linux and macOS.
+- **Real Radio Framing Drivers:**
+  - **IP MANET (`IpManetTransport`):** UDP multicast discovery beacons (`239.255.77.88:57788` every 10s, suppressed under `EMCON_SILENT`), sequence-numbered CRC32 envelopes, selective ACK + 3x retry backoff, and optional Doodle Labs / Microhard management telemetry polling.
+  - **Meshtastic (`MeshtasticTransport`):** Direct serial framing (`0x94 0xC3` + Protobuf-lite `ToRadio`/`FromRadio` `MeshPacket` & `NodeInfo` decoder) OR `OrdnanceMesh` ZeroMQ daemon bridge mode.
+  - **MeshCore (`MeshCoreTransport`):** Companion serial protocol (`0x3C` / `0x3E` + `CMD_APP_START`, `CMD_SEND_TXT_MSG`, `CMD_SEND_CHANNEL_TXT_MSG`, `CMD_SYNC_NEXT_MESSAGE`, `CMD_GET_CONTACTS`).
+  - **HF QRP CW (`KiloCwTransport`):** Zero-config IPC bridge to `KiloCW` over `ordnanced` (`ordnance.rf.decoded` / `ordnance.rf.tx`).
+- **Tactical SITREP & PACE Brevity Protocol (`BrevityCodec`):** Dual-mode deterministic encoding into compact binary (`<= 180 B`, `"OC"` v1 + CRC-16-CCITT + OPSEC coordinate zeroing) and HF CW uppercase prosign bursts (`<= 120 chars`, `AR K`), integrated into the GUI/TUI `Ctrl+B` composer modal and CLI `--sitrep`. See [docs/PROTOCOL_SPEC.md](docs/PROTOCOL_SPEC.md).
+- **Strict Emission Control (`EmconGuard`):** Synchronously checks `/run/ordnance/emcon.state` and `ordnance.sys.emcon` ZMQ events before routing **and** inside every hardware driver's `send()` call.
 
 ---
 
 ## CLI, GUI, TUI & Daemon Usage
 
 ```bash
-# Auto-launch desktop GUI (falls back to TUI if DISPLAY/WAYLAND_DISPLAY is unset)
+# Auto-launch desktop GUI (falls back to TUI when DISPLAY/WAYLAND_DISPLAY is unset)
 ordnance-comms
 
-# Force Dear ImGui + SDL2 desktop interface
+# Force Dear ImGui + SDL2 desktop interface or FTXUI terminal UI
 ordnance-comms --gui
-
-# Force FTXUI terminal interface (SSH / Raspberry Pi headless / TTY)
 ordnance-comms --tui
 
 # Run headless background PACE router + ordnanced ZeroMQ bridge
 ordnance-comms --daemon
 
-# One-shot scriptable transmit
+# Transmit a freeform message via PACE failover
 ordnance-comms --send --channel PRIMARY --transport AUTO "BASECAMP ESTABLISHED GRID EM79"
 
-# Machine-readable JSON health & queue report (for OrdnanceControlCenter)
+# Transmit a structured tactical SITREP (<=180B binary / <=120c HF CW)
+ordnance-comms --sitrep --status GREEN --grid EM79PR --pers 4 --fuel 80 --water 90 --notes "CP ESTABLISHED" --transport AUTO
+
+# Inspect connected LoRa USB-UART bridges or JSON health status
+ordnance-comms --scan-ports
 ordnance-comms --status --json
 ```
 
-### Tactical Keyboard Shortcuts
-- `Tab` — Cycle focus across channels, message feed, and compose deck
-- `Ctrl+0` / `F5` — Select `AUTO PACE`
-- `Ctrl+1..4` / `F1..F4` — Lock transport (`IP MANET`, `MESHTASTIC`, `MESHCORE`, `HF CW`)
-- `Ctrl+Enter` (GUI) / `Enter` (TUI) — Transmit message
-- `Esc` — Abort compose & force immediate EMCON state verification
-
 ---
 
-## Building from Source
+## Building, Testing, Assets & Packaging
 
-### Ubuntu / Debian (x86_64 & ARM64 Raspberry Pi 5)
 ```bash
-sudo apt-get update
-sudo apt-get install -y build-essential cmake ninja-build pkg-config \
-  libzmq3-dev libsqlite3-dev libsdl2-dev libgl-dev nlohmann-json3-dev
+# Regenerate or verify multi-platform brand assets (hicolor PNGs, .icns, favicons, EmbeddedIcon.hpp)
+./scripts/build_assets.sh
+./scripts/build_assets.sh --verify
 
+# Verify standardized Doxygen headers across all repository files
+./scripts/check_headers.sh
+
+# Build with CMake + Ninja (Ubuntu Linux x86_64/arm64 & macOS)
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j$(nproc)
+cmake --build build -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)
 
-# Run unit & end-to-end integration tests
+# Run unit tests & end-to-end integration verification
 ctest --test-dir build --output-on-failure
 ./tests/verify_all.sh build
-```
 
-### macOS (Development Parity)
-```bash
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j$(sysctl -n hw.ncpu)
-ctest --test-dir build --output-on-failure
-./tests/verify_all.sh build
-```
-
-*(Note: `CMakeLists.txt` links system `libzmq`, `SQLite3`, and `SDL2` when present, and automatically uses `FetchContent` — with offline `vendor/` cache support via `-DORDNANCE_VENDOR_DIR=...` — for `nlohmann_json`, `tomlplusplus`, `Dear ImGui`, `FTXUI`, and any missing dev libraries.)*
-
-### Building a Debian Package (`.deb`)
-```bash
+# Build Debian package (.deb)
 dpkg-buildpackage -us -uc -b
-sudo dpkg -i ../ordnance-comms_0.1.0~alpha1-1_*.deb
+sudo dpkg -i ../ordnance-comms_0.2.0~alpha1-1_*.deb
 ```
 
 ---
 
 ## License
-Licensed under **GNU GPL-3.0** — see [LICENSE](LICENSE).
+Copyright (C) 2026 John S. Durham — Licensed under **GNU GPL-3.0**. See [LICENSE](LICENSE).

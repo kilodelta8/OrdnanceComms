@@ -1,3 +1,19 @@
+/**
+ * @file        tests/mock_zmq_publisher.cpp
+ * @brief       Lightweight ZeroMQ PUB helper binary for headless integration testing (verify_all.sh).
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Binds a temporary ZeroMQ PUB socket and publishes multipart [topic][payload] frames
+ * (e.g., ordnance.rf.decoded) to test live daemon ingestion without Python pyzmq dependencies.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #include <zmq.h>
 
 #include <chrono>

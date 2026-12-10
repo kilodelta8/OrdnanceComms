@@ -1,4 +1,25 @@
+/**
+ * @file        src/ui/GuiApp.cpp
+ * @brief       Dear ImGui + SDL2/OpenGL desktop UI with structured Ctrl+B Brevity Composer modal.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Implements the OrdnanceOS olive-drab / phosphor-amber / slate tactical desktop interface
+ * with real-time EMCON lockouts, transport health pills, peer telemetry roster, keyboard-first
+ * shortcuts (Ctrl+0..4, Ctrl+B, Ctrl+Enter, Esc, Tab), and live BrevityCodec binary (<=180B)
+ * & HF CW (<=120c) preview composer.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #include "ordnance/comms/ui/GuiApp.hpp"
+
+#include "ordnance/comms/protocol/BrevityCodec.hpp"
+#include "ordnance/comms/ui/EmbeddedIcon.hpp"
 
 #include <array>
 #include <cstring>
@@ -34,7 +55,6 @@ int GuiApp::run() {
 
 namespace {
 
-// OrdnanceOS tactical olive-drab / phosphor amber / slate palette
 constexpr ImVec4 kColSlateBg{0.071f, 0.078f, 0.071f, 1.00f};       // #121412
 constexpr ImVec4 kColSurface{0.110f, 0.129f, 0.110f, 1.00f};       // #1C211C
 constexpr ImVec4 kColOliveDark{0.294f, 0.325f, 0.125f, 1.00f};     // #4B5320
@@ -74,6 +94,9 @@ void applyOrdnanceStyle() {
     c[ImGuiCol_Header] = kColOliveDark;
     c[ImGuiCol_HeaderHovered] = kColOliveBright;
     c[ImGuiCol_HeaderActive] = kColOliveBright;
+    c[ImGuiCol_Tab] = kColSurface;
+    c[ImGuiCol_TabHovered] = kColOliveBright;
+    c[ImGuiCol_TabSelected] = kColOliveDark;
     c[ImGuiCol_CheckMark] = kColAmber;
     c[ImGuiCol_Separator] = kColOliveDark;
 }
@@ -99,6 +122,31 @@ void drawStatusPill(const char* label, bool connected, ImVec4 active_color) {
     ImGui::SmallButton(txt.c_str());
     ImGui::PopStyleColor(4);
 }
+
+struct BrevityModalState {
+    bool open_requested{false};
+    int active_tab{0};  // 0=SITREP, 1=SALUTE, 2=MEDEVAC9, 3=WXOBS, 4=COMMSCHK
+    int status_idx{0};
+    int pers{4};
+    int fuel{80};
+    int water{90};
+    int battery{95};
+    int wx_temp{18};
+    int wx_baro{1016};
+    int wx_wind_deg{270};
+    int wx_wind_kt{12};
+    std::array<char, 16> grid{};
+    std::array<char, 32> comms{"P-OK A-OK"};
+    std::array<char, 24> salute_size{"2VEH"};
+    std::array<char, 32> salute_act{"CONVOY"};
+    std::array<char, 24> salute_unit{"UNK"};
+    std::array<char, 32> salute_equip{"NONE"};
+    std::array<char, 24> med_urg{"URGENT"};
+    std::array<char, 24> med_equip{"NONE"};
+    std::array<char, 24> med_pat{"1L"};
+    std::array<char, 16> wx_sky{"OVC"};
+    std::array<char, 96> notes{"BASECAMP SECURE"};
+};
 
 }  // namespace
 
@@ -131,12 +179,27 @@ int GuiApp::run() {
         SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,
         1280,
-        800,
+        820,
         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     if (!window) {
         std::cerr << "[OrdnanceComms] SDL_CreateWindow failed: " << SDL_GetError() << "\n";
         SDL_Quit();
         return 1;
+    }
+
+    // Apply embedded 64x64 RGBA native OS window/dock/taskbar icon (zero external file dependency)
+    {
+        SDL_Surface* icon_surf = SDL_CreateRGBSurfaceWithFormatFrom(
+            const_cast<uint8_t*>(ui::kAppIconRgba64x64),
+            ui::kAppIconWidth,
+            ui::kAppIconHeight,
+            32,
+            ui::kAppIconWidth * 4,
+            SDL_PIXELFORMAT_RGBA32);
+        if (icon_surf) {
+            SDL_SetWindowIcon(window, icon_surf);
+            SDL_FreeSurface(icon_surf);
+        }
     }
 
     SDL_GLContext gl_ctx = SDL_GL_CreateContext(window);
@@ -174,9 +237,11 @@ int GuiApp::run() {
     int selected_priority = 0;
 
     bool attach_gps = false;
-    bool show_brevity_drawer = false;
+    BrevityModalState brevity;
+    std::snprintf(brevity.grid.data(), brevity.grid.size(), "%s", router_->config().op.grid_square.c_str());
+
     std::array<char, 1024> compose_buf{};
-    std::string footer_notice = "Keyboard: Ctrl+1..4 Transport | Ctrl+Enter TX | Esc EMCON Check | Tab Navigate";
+    std::string footer_notice = "Keyboard: Ctrl+1..4 Transport | Ctrl+B Brevity Modal | Ctrl+Enter TX | Esc EMCON Check";
 
     Uint64 last_poll_ticks = SDL_GetTicks64();
     bool running = true;
@@ -218,12 +283,12 @@ int GuiApp::run() {
                 if (ctrl && event.key.keysym.sym == SDLK_2) selected_transport = 2;
                 if (ctrl && event.key.keysym.sym == SDLK_3) selected_transport = 3;
                 if (ctrl && event.key.keysym.sym == SDLK_4) selected_transport = 4;
+                if (ctrl && event.key.keysym.sym == SDLK_b) brevity.open_requested = true;
                 if (ctrl && (event.key.keysym.sym == SDLK_RETURN || event.key.keysym.sym == SDLK_KP_ENTER)) {
                     sendCurrent();
                 }
                 if (event.key.keysym.sym == SDLK_ESCAPE) {
                     compose_buf.fill('\0');
-                    show_brevity_drawer = false;
                     if (auto em = router_->emconGuard()) {
                         em->refreshFromFile();
                         footer_notice = "EMCON VERIFIED: " + em->levelString();
@@ -256,7 +321,6 @@ int GuiApp::run() {
 
         ImGui::Begin("OrdnanceCommsRoot", nullptr, root_flags);
 
-        // --- TOP TACTICAL STATUS BAR ---
         const auto& cfg = router_->config();
         const auto emcon = router_->emconGuard();
         const bool tx_allowed = emcon ? emcon->isTxAllowed() : true;
@@ -268,7 +332,6 @@ int GuiApp::run() {
         ImGui::Text("OP: %s [%s]", cfg.op.callsign.c_str(), cfg.op.grid_square.c_str());
         ImGui::SameLine(0.0f, 16.0f);
 
-        // EMCON Badge
         ImVec4 emcon_bg = kColGreen;
         std::string emcon_label = "EMCON-NORMAL";
         if (emcon_lvl == EmconLevel::SILENT || emcon_lvl == EmconLevel::RECEIVE_ONLY) {
@@ -302,11 +365,10 @@ int GuiApp::run() {
 
         ImGui::Separator();
 
-        // Reserve bottom compose area
-        const float compose_height = show_brevity_drawer ? 205.0f : 165.0f;
+        const float compose_height = 170.0f;
         const float body_height = std::max(180.0f, ImGui::GetContentRegionAvail().y - compose_height);
 
-        // --- LEFT SIDEBAR (Channels + Peer Roster) ---
+        // --- LEFT SIDEBAR ---
         ImGui::BeginChild("Sidebar", ImVec2(270.0f, body_height), true);
         ImGui::TextColored(kColAmber, "TACTICAL CHANNELS");
         ImGui::Separator();
@@ -417,39 +479,144 @@ int GuiApp::run() {
         ImGui::Checkbox("Attach GPS", &attach_gps);
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button(show_brevity_drawer ? "Hide Brevity" : "Quick Brevity / SITREP")) {
-            show_brevity_drawer = !show_brevity_drawer;
-        }
-
-        if (show_brevity_drawer) {
-            const char* templates[] = {"SITREP", "SALUTE", "MEDEVAC-9LINE", "WX-OBS", "COMMS-CHECK"};
-            for (int i = 0; i < 5; ++i) {
-                if (i > 0) ImGui::SameLine();
-                if (ImGui::SmallButton(templates[i])) {
-                    const std::string t = buildBrevityTemplate(
-                        templates[i],
-                        cfg.op.callsign,
-                        cfg.op.grid_square,
-                        router_->currentGpsFix());
-                    std::snprintf(compose_buf.data(), compose_buf.size(), "%s", t.c_str());
-                }
-            }
+        if (ImGui::Button("Brevity Composer (Ctrl+B)")) {
+            brevity.open_requested = true;
         }
 
         ImGui::InputTextMultiline(
             "##compose",
             compose_buf.data(),
             compose_buf.size(),
-            ImVec2(ImGui::GetContentRegionAvail().x - 135.0f, 54.0f));
+            ImVec2(ImGui::GetContentRegionAvail().x - 135.0f, 56.0f));
         ImGui::SameLine();
         ImGui::BeginDisabled(!tx_allowed);
-        if (ImGui::Button("TRANSMIT\n(Ctrl+Enter)", ImVec2(125.0f, 54.0f))) {
+        if (ImGui::Button("TRANSMIT\n(Ctrl+Enter)", ImVec2(125.0f, 56.0f))) {
             sendCurrent();
         }
         ImGui::EndDisabled();
 
         ImGui::TextDisabled("%s", footer_notice.c_str());
         ImGui::EndChild();
+
+        // --- STRUCTURED BREVITY COMPOSER MODAL (Ctrl+B) ---
+        if (brevity.open_requested) {
+            ImGui::OpenPopup("Tactical Brevity Composer");
+            brevity.open_requested = false;
+        }
+        ImGui::SetNextWindowSize(ImVec2(720.0f, 470.0f), ImGuiCond_FirstUseEver);
+        if (ImGui::BeginPopupModal("Tactical Brevity Composer", nullptr, ImGuiWindowFlags_None)) {
+            const char* status_names[] = {"GREEN", "AMBER", "RED", "BLACK"};
+            if (ImGui::BeginTabBar("BrevityTabs")) {
+                if (ImGui::BeginTabItem("SITREP")) {
+                    brevity.active_tab = 0;
+                    ImGui::InputText("Grid Square", brevity.grid.data(), brevity.grid.size());
+                    ImGui::Combo("Status", &brevity.status_idx, status_names, 4);
+                    ImGui::InputInt("Personnel", &brevity.pers);
+                    ImGui::SliderInt("Fuel %", &brevity.fuel, 0, 100);
+                    ImGui::SliderInt("Water %", &brevity.water, 0, 100);
+                    ImGui::InputText("Comms", brevity.comms.data(), brevity.comms.size());
+                    ImGui::InputText("Notes", brevity.notes.data(), brevity.notes.size());
+                    ImGui::EndTabItem();
+                }
+                if (ImGui::BeginTabItem("SALUTE")) {
+                    brevity.active_tab = 1;
+                    ImGui::InputText("Size", brevity.salute_size.data(), brevity.salute_size.size());
+                    ImGui::InputText("Activity", brevity.salute_act.data(), brevity.salute_act.size());
+                    ImGui::InputText("Location Grid", brevity.grid.data(), brevity.grid.size());
+                    ImGui::InputText("Unit", brevity.salute_unit.data(), brevity.salute_unit.size());
+                    ImGui::InputText("Equipment", brevity.salute_equip.data(), brevity.salute_equip.size());
+                    ImGui::EndTabItem();
+                }
+                if (ImGui::BeginTabItem("MEDEVAC-9")) {
+                    brevity.active_tab = 2;
+                    ImGui::InputText("L1 Grid", brevity.grid.data(), brevity.grid.size());
+                    ImGui::InputText("L3 Urgency", brevity.med_urg.data(), brevity.med_urg.size());
+                    ImGui::InputText("L4 Equip", brevity.med_equip.data(), brevity.med_equip.size());
+                    ImGui::InputText("L5 Patients", brevity.med_pat.data(), brevity.med_pat.size());
+                    ImGui::InputText("Remarks", brevity.notes.data(), brevity.notes.size());
+                    ImGui::EndTabItem();
+                }
+                if (ImGui::BeginTabItem("WX-OBS")) {
+                    brevity.active_tab = 3;
+                    ImGui::InputText("Grid", brevity.grid.data(), brevity.grid.size());
+                    ImGui::InputInt("Temp (C)", &brevity.wx_temp);
+                    ImGui::InputInt("Baro (hPa)", &brevity.wx_baro);
+                    ImGui::InputInt("Wind Dir (deg)", &brevity.wx_wind_deg);
+                    ImGui::InputInt("Wind Speed (kt)", &brevity.wx_wind_kt);
+                    ImGui::InputText("Sky", brevity.wx_sky.data(), brevity.wx_sky.size());
+                    ImGui::EndTabItem();
+                }
+                if (ImGui::BeginTabItem("COMMS-CHECK")) {
+                    brevity.active_tab = 4;
+                    ImGui::InputText("Grid", brevity.grid.data(), brevity.grid.size());
+                    ImGui::Combo("Status", &brevity.status_idx, status_names, 4);
+                    ImGui::InputText("Comms", brevity.comms.data(), brevity.comms.size());
+                    ImGui::InputText("Remarks", brevity.notes.data(), brevity.notes.size());
+                    ImGui::EndTabItem();
+                }
+                ImGui::EndTabBar();
+            }
+
+            // Build live BrevityReport preview
+            BrevityReport rep;
+            constexpr BrevityType tab_types[] = {
+                BrevityType::SITREP, BrevityType::SALUTE, BrevityType::MEDEVAC9,
+                BrevityType::WXOBS, BrevityType::COMMSCHK
+            };
+            rep.type = tab_types[brevity.active_tab];
+            rep.priority = priority_vals[selected_priority];
+            rep.callsign = cfg.op.callsign;
+            rep.grid_square = brevity.grid.data();
+            rep.position = router_->currentGpsFix();
+            rep.opsec_redacted = router_->opsecRedactGps();
+            rep.status = static_cast<TacticalStatus>(brevity.status_idx);
+            rep.personnel_count = static_cast<uint16_t>(std::max(0, brevity.pers));
+            rep.fuel_pct = static_cast<uint8_t>(std::clamp(brevity.fuel, 0, 100));
+            rep.water_pct = static_cast<uint8_t>(std::clamp(brevity.water, 0, 100));
+            rep.battery_pct = static_cast<uint8_t>(std::clamp(brevity.battery, 0, 100));
+            rep.comms_status = brevity.comms.data();
+            rep.salute_size = brevity.salute_size.data();
+            rep.salute_activity = brevity.salute_act.data();
+            rep.salute_unit = brevity.salute_unit.data();
+            rep.salute_equip = brevity.salute_equip.data();
+            rep.medevac_urgency = brevity.med_urg.data();
+            rep.medevac_equip = brevity.med_equip.data();
+            rep.medevac_patients = brevity.med_pat.data();
+            rep.wx_temp_c = static_cast<int16_t>(brevity.wx_temp);
+            rep.wx_baro_hpa = static_cast<uint16_t>(std::clamp(brevity.wx_baro, 800, 1100));
+            rep.wx_wind_deg = static_cast<uint16_t>(std::clamp(brevity.wx_wind_deg, 0, 360));
+            rep.wx_wind_kt = static_cast<uint8_t>(std::clamp(brevity.wx_wind_kt, 0, 200));
+            rep.wx_sky = brevity.wx_sky.data();
+            rep.notes = brevity.notes.data();
+
+            const auto bin_preview = BrevityCodec::encodeBinary(rep, rep.opsec_redacted);
+            const std::string cw_preview = BrevityCodec::encodeCwBrevity(rep, rep.opsec_redacted);
+
+            ImGui::Separator();
+            ImGui::TextColored(kColAmber, "LIVE WIRE PREVIEW  |  Binary: %zu / 180 B  |  HF CW: %zu / 120 chars",
+                               bin_preview.size(), cw_preview.size());
+            ImGui::TextWrapped("%s", cw_preview.c_str());
+            ImGui::Separator();
+
+            ImGui::BeginDisabled(!tx_allowed);
+            if (ImGui::Button("TRANSMIT BREVITY REPORT")) {
+                const CommsMessage res = router_->sendBrevityReport(
+                    rep, cur_ch, transport_vals[selected_transport]);
+                footer_notice = "BREVITY [" + toString(res.state) + "] VIA " + toString(res.actual_transport);
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Copy to Compose Box")) {
+                std::snprintf(compose_buf.data(), compose_buf.size(), "%s", cw_preview.c_str());
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
 
         ImGui::End();
 

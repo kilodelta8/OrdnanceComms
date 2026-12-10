@@ -1,3 +1,19 @@
+/**
+ * @file        src/ipc/OrdnancedClient.cpp
+ * @brief       ZeroMQ PUB/SUB and REQ/REP ordnanced bus client implementation.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Handles non-blocking ZMQ socket lifecycle, automatic UDS-to-TCP fallback for macOS dev
+ * parity, multipart and single-frame topic dispatch, and thread-safe event callbacks.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #include "ordnance/comms/ipc/OrdnancedClient.hpp"
 
 #include <zmq.h>

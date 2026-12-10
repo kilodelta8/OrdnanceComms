@@ -1,3 +1,19 @@
+/**
+ * @file        include/ordnance/comms/core/Storage.hpp
+ * @brief       Thread-safe SQLite3 WAL persistence layer for messages, peers, channels, and outbox.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Manages durable local storage with msg_id deduplication, outbox retry tracking,
+ * unread channel counters, and active RF/MANET peer telemetry rosters.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #pragma once
 
 #include <cstddef>

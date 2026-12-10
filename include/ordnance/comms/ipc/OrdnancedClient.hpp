@@ -1,3 +1,20 @@
+/**
+ * @file        include/ordnance/comms/ipc/OrdnancedClient.hpp
+ * @brief       ZeroMQ PUB/SUB and REQ/REP client for the OrdnanceOS ordnanced system bus.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Connects to /run/ordnance/bus.{pub,sub}.sock (with TCP loopback fallback for macOS)
+ * to subscribe to EMCON, KiloCW decoded RX, OrdnanceMesh RX, and GPS fixes while publishing
+ * outbound comms telemetry, HF CW TX, and mesh TX frames.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #pragma once
 
 #include <atomic>

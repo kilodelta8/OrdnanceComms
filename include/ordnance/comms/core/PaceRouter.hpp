@@ -1,3 +1,20 @@
+/**
+ * @file        include/ordnance/comms/core/PaceRouter.hpp
+ * @brief       PACE (Primary, Alternate, Contingency, Emergency) intelligent packet & brevity router.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Orchestrates automatic PACE failover, manual transport locking, strict EMCON verification,
+ * OPSEC GPS redaction, deduplication via SQLite3, structured BrevityCodec dual-mode routing
+ * (<=180B binary + <=120c HF CW), and real-time ordnanced ZeroMQ bus synchronization.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #pragma once
 
 #include <functional>
@@ -15,6 +32,7 @@
 #include "ordnance/comms/core/Message.hpp"
 #include "ordnance/comms/core/Storage.hpp"
 #include "ordnance/comms/ipc/OrdnancedClient.hpp"
+#include "ordnance/comms/protocol/BrevityCodec.hpp"
 #include "ordnance/comms/transports/ITransport.hpp"
 
 namespace ordnance::comms {
@@ -29,32 +47,29 @@ public:
         std::shared_ptr<Storage> storage,
         std::shared_ptr<OrdnancedClient> ipc = nullptr);
 
-    // Registers a transport driver under its TransportType.
     void registerTransport(std::shared_ptr<ITransport> transport);
     [[nodiscard]] std::shared_ptr<ITransport> getTransport(TransportType type) const;
 
-    // Initializes all registered transports and wires IPC callbacks.
     void initializeTransports();
     void shutdownTransports();
 
-    // Routes an outbound message with strict EMCON enforcement, OPSEC redaction,
-    // deduplication, PACE automatic failover, and CW burst chunking.
+    // Routes an outbound freeform message with EMCON check, OPSEC redaction, and PACE failover.
     CommsMessage sendMessage(CommsMessage msg);
 
-    // Polls all registered transports for inbound packets, deduplicates, stores, and notifies.
+    // Compiles and transmits a structured tactical BrevityReport (SITREP/SALUTE/MEDEVAC9/WXOBS/etc.).
+    // Automatically adapts between compact binary (LoRa/MANET) and uppercase prosign burst (HF CW).
+    CommsMessage sendBrevityReport(
+        BrevityReport report,
+        const std::string& channel = "PRIMARY",
+        TransportType preferred_transport = TransportType::AUTO_PACE);
+
     std::vector<CommsMessage> pollAll();
-
-    // Processes an inbound message injected from IPC or a transport.
     bool ingestInbound(CommsMessage msg);
-
-    // Retries pending outbox messages when TX is allowed and transports are available.
     std::size_t processOutbox();
 
-    // Updates latest node GPS coordinates (from ordnance.gps.fix).
     void updateGpsFix(const GeoPoint& fix);
     [[nodiscard]] std::optional<GeoPoint> currentGpsFix() const;
 
-    // Runtime configuration / OPSEC toggle
     void setOpsecRedactGps(bool redact);
     [[nodiscard]] bool opsecRedactGps() const;
     [[nodiscard]] const Config& config() const { return cfg_; }
@@ -62,11 +77,9 @@ public:
     [[nodiscard]] std::shared_ptr<Storage> storage() const { return storage_; }
     [[nodiscard]] std::shared_ptr<OrdnancedClient> ipcClient() const { return ipc_; }
 
-    // Metrics & JSON health report (--status --json & OrdnanceControlCenter)
     [[nodiscard]] std::map<TransportType, LinkMetrics> allTransportMetrics() const;
     [[nodiscard]] nlohmann::json statusJson() const;
 
-    // UI live event subscriptions
     void setOnMessageCallback(MessageCallback cb);
 
 private:

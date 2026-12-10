@@ -1,0 +1,66 @@
+##
+# @file        .github/workflows/pages.yml
+# @brief       Verifies brand assets, generates Doxygen HTML API docs, and deploys docs/ to GitHub Pages.
+# @author      John S. Durham
+# @date        2026-12-10
+# @version     0.2.0-alpha
+# @copyright   GNU General Public License v3.0 (GPL-3.0)
+# @details     Runs scripts/build_assets.sh --verify, generates Doxygen API documentation into
+#              docs/api/, and publishes the self-contained OrdnanceComms site to GitHub Pages.
+##
+
+name: Deploy GitHub Pages & Doxygen Docs
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Verify Assets, Build Doxygen & Deploy Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Doxygen, Graphviz, and Pillow
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends doxygen graphviz python3 python3-pil
+
+      - name: Verify brand assets & Doxygen headers
+        run: |
+          chmod +x scripts/check_headers.sh scripts/build_assets.sh scripts/build_assets.py scripts/doxygen_filter.py
+          ./scripts/check_headers.sh
+          ./scripts/build_assets.sh --verify
+
+      - name: Generate Doxygen API documentation into docs/api/
+        run: |
+          doxygen Doxyfile
+          test -f docs/api/index.html
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload docs/ artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

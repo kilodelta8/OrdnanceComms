@@ -1,3 +1,13 @@
+<!--
+  @file        docs/prompts/01-foundation-master-prompt.md
+  @brief       Archived Master Prompt 01 specification for OrdnanceComms v0.1.0-alpha foundation.
+  @author      John S. Durham
+  @date        2026-12-10
+  @version     0.2.0-alpha
+  @copyright   GNU General Public License v3.0 (GPL-3.0)
+  @details     Historical architectural record of the initial OrdnanceComms foundation build.
+-->
+
 # ANTIGRAVITY MASTER PROMPT — `kilodelta8/OrdnanceComms` (v0.1.0-alpha)
 **Role:** Principal C++20 Systems & Tactical Communications Engineer  
 **Target Repository:** `https://github.com/kilodelta8/OrdnanceComms`  

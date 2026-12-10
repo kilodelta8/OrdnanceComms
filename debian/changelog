@@ -1,8 +1,15 @@
+ordnance-comms (0.2.0~alpha1-1) unstable; urgency=medium
+
+  * Upgrade to v0.2.0-alpha with PosixSerialPort HAL and USB VID/PID discovery.
+  * Real Meshtastic (0x94 0xC3 Protobuf-lite) and MeshCore (0x3C/0x3E) serial framing.
+  * IP MANET UDP multicast discovery (239.255.77.88:57788), CRC32, and selective ACK.
+  * Tactical SITREP/PACE BrevityCodec (<=180B binary + <=120c HF CW), UI modal & CLI --sitrep.
+  * Standardized Doxygen headers, GitHub Pages site, and Linux/macOS CI/CD pipelines.
+
+ -- John S. Durham <maintainers@ordnanceos.org>  Thu, 10 Dec 2026 00:15:00 -0500
+
 ordnance-comms (0.1.0~alpha1-1) unstable; urgency=medium
 
   * Initial v0.1.0-alpha foundational release for OrdnanceOS.
-  * Unified C++20 PACE multi-transport router (IP MANET, Meshtastic, MeshCore, KiloCW HF).
-  * Strict EMCON enforcement via /run/ordnance/emcon.state and ordnanced ZeroMQ bus.
-  * Dual-mode Dear ImGui (SDL2/OpenGL) desktop GUI, FTXUI terminal UI, daemon, and CLI.
 
- -- kilodelta8 <maintainers@ordnanceos.org>  Wed, 09 Dec 2026 17:15:00 -0500
+ -- John S. Durham <maintainers@ordnanceos.org>  Wed, 09 Dec 2026 17:15:00 -0500

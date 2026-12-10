@@ -1,0 +1,173 @@
+##
+# @file        .github/workflows/ci-build-release.yml
+# @brief       Cross-platform CI/CD build, asset verification, packaging (.deb & macOS .app/.tar.gz), and release workflow.
+# @author      John S. Durham
+# @date        2026-12-10
+# @version     0.2.0-alpha
+# @copyright   GNU General Public License v3.0 (GPL-3.0)
+# @details     Verifies Doxygen headers and Pillow-generated brand assets, builds & tests on
+#              Ubuntu Linux (amd64 & arm64 .deb via dpkg-buildpackage) and macOS (OrdnanceComms.app
+#              + release .tar.gz), and publishes artifacts on v* tags via softprops/action-gh-release.
+##
+
+name: CI Build, Test & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  linux-deb:
+    name: Linux .deb (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout OrdnanceComms
+        uses: actions/checkout@v4
+
+      - name: Install build, packaging, Pillow, and Doxygen dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            cmake \
+            ninja-build \
+            pkg-config \
+            debhelper \
+            devscripts \
+            dpkg-dev \
+            fakeroot \
+            libzmq3-dev \
+            libsqlite3-dev \
+            libsdl2-dev \
+            libgl-dev \
+            nlohmann-json3-dev \
+            doxygen \
+            graphviz \
+            python3 \
+            python3-pil \
+            git
+
+      - name: Verify standardized Doxygen headers & brand assets
+        run: |
+          chmod +x scripts/check_headers.sh scripts/doxygen_filter.py scripts/build_assets.sh scripts/build_assets.py debian/rules tests/verify_all.sh
+          ./scripts/check_headers.sh
+          ./scripts/build_assets.sh --verify
+
+      - name: Pre-populate offline vendor cache for FetchContent deps
+        run: |
+          mkdir -p vendor
+          git clone --depth 1 --branch v3.4.0 https://github.com/marzer/tomlplusplus.git vendor/tomlplusplus
+          git clone --depth 1 --branch v1.91.5 https://github.com/ocornut/imgui.git vendor/imgui
+          git clone --depth 1 --branch v5.0.0 https://github.com/ArthurSonzogni/FTXUI.git vendor/ftxui
+
+      - name: Build .deb package via dpkg-buildpackage
+        run: dpkg-buildpackage -us -uc -b
+
+      - name: Collect and inspect .deb icon & desktop packaging
+        run: |
+          mkdir -p dist
+          mv ../ordnance-comms_*.deb dist/
+          ls -lh dist/
+          dpkg-deb --info dist/ordnance-comms_*.deb
+          dpkg-deb -c dist/ordnance-comms_*.deb
+          dpkg-deb -c dist/ordnance-comms_*.deb | grep -q "usr/share/icons/hicolor/256x256/apps/ordnance-comms.png"
+          dpkg-deb -c dist/ordnance-comms_*.deb | grep -q "usr/share/applications/ordnance-comms.desktop"
+          dpkg-deb -c dist/ordnance-comms_*.deb | grep -q "usr/share/pixmaps/ordnance-comms.png"
+
+      - name: Run headless integration test suite
+        run: |
+          BUILD_DIR=$(ls -d obj-* | head -n 1)
+          ./tests/verify_all.sh "${BUILD_DIR}"
+
+      - name: Upload Linux .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ordnance-comms-linux-${{ matrix.arch }}
+          path: dist/*.deb
+          retention-days: 30
+
+  macos-universal:
+    name: macOS Build & App Bundle
+    runs-on: macos-latest
+    steps:
+      - name: Checkout OrdnanceComms
+        uses: actions/checkout@v4
+
+      - name: Install Homebrew & Pillow dependencies
+        run: |
+          brew update
+          brew install cmake ninja zeromq cppzmq sqlite sdl2 doxygen
+          python3 -m venv /tmp/ordnance_pil_venv
+          /tmp/ordnance_pil_venv/bin/pip install --quiet pillow
+
+      - name: Verify standardized Doxygen headers & brand assets
+        run: |
+          chmod +x scripts/check_headers.sh scripts/doxygen_filter.py scripts/build_assets.sh scripts/build_assets.py tests/verify_all.sh
+          ./scripts/check_headers.sh
+          ./scripts/build_assets.sh --verify
+
+      - name: Configure and compile OrdnanceComms
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j$(sysctl -n hw.ncpu)
+
+      - name: Run CTest and headless integration suite
+        run: |
+          ctest --test-dir build --output-on-failure
+          ./tests/verify_all.sh build
+
+      - name: Package macOS OrdnanceComms.app bundle and release tarball
+        run: |
+          STAGE="dist/OrdnanceComms-0.2.0-alpha-macOS"
+          APP="${STAGE}/OrdnanceComms.app"
+          mkdir -p "${STAGE}/bin" "${STAGE}/config" "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
+          cp build/ordnance-comms "${STAGE}/bin/"
+          cp build/ordnance-comms "${APP}/Contents/MacOS/ordnance-comms"
+          cp assets/macos/OrdnanceComms.icns "${APP}/Contents/Resources/OrdnanceComms.icns"
+          cp assets/macos/Info.plist "${APP}/Contents/Info.plist"
+          cp config/comms.example.toml "${STAGE}/config/"
+          cp README.md LICENSE "${STAGE}/"
+          tar -czf dist/OrdnanceComms-0.2.0-alpha-macOS.tar.gz -C dist OrdnanceComms-0.2.0-alpha-macOS
+          ls -lh dist/OrdnanceComms-0.2.0-alpha-macOS.tar.gz
+
+      - name: Upload macOS release tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ordnance-comms-macos
+          path: dist/OrdnanceComms-0.2.0-alpha-macOS.tar.gz
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: [ linux-deb, macos-universal ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release and attach .deb + macOS bundles
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-assets/*.deb
+            release-assets/*.tar.gz
+          generate_release_notes: true

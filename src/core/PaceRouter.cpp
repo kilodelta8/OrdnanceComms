@@ -1,9 +1,28 @@
+/**
+ * @file        src/core/PaceRouter.cpp
+ * @brief       Implementation of PACE automatic failover, BrevityCodec routing, and IPC sync.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Enforces EmconGuard TX lockouts, OPSEC coordinate redaction, SQLite deduplication,
+ * multi-transport failover across IP MANET -> Meshtastic -> MeshCore -> KiloCW HF,
+ * and structured BrevityReport encoding with binary/CW transport adaptation.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #include "ordnance/comms/core/PaceRouter.hpp"
 
 #include <algorithm>
 #include <iostream>
 
+#include "ordnance/comms/transports/IpManetTransport.hpp"
 #include "ordnance/comms/transports/KiloCwTransport.hpp"
+#include "ordnance/comms/transports/MeshCoreTransport.hpp"
 #include "ordnance/comms/transports/MeshtasticTransport.hpp"
 
 namespace ordnance::comms {
@@ -110,9 +129,9 @@ SendResult PaceRouter::transmitViaTransport(ITransport& transport, const CommsMe
         if (bursts.empty()) {
             return {false, DeliveryState::FAILED, "Empty CW payload after sanitization"};
         }
-        for (std::size_t i = 0; i < bursts.size(); ++i) {
+        for (const auto& burst : bursts) {
             CommsMessage burst_msg = msg;
-            burst_msg.payload = bursts[i];
+            burst_msg.payload = burst;
             burst_msg.actual_transport = TransportType::HF_CW;
             const SendResult r = transport.send(burst_msg);
             if (!r.ok) {
@@ -122,6 +141,43 @@ SendResult PaceRouter::transmitViaTransport(ITransport& transport, const CommsMe
         return {true, DeliveryState::TX_SENT, ""};
     }
     return transport.send(msg);
+}
+
+CommsMessage PaceRouter::sendBrevityReport(
+    BrevityReport report,
+    const std::string& channel,
+    TransportType preferred_transport) {
+    if (report.callsign.empty() || report.callsign == "NOCALL") {
+        report.callsign = cfg_.op.callsign;
+    }
+    if (report.grid_square.empty()) {
+        report.grid_square = cfg_.op.grid_square;
+    }
+    if (report.timestamp_utc == 0) {
+        report.timestamp_utc = static_cast<uint32_t>(nowUtcSeconds());
+    }
+    const bool redact = opsecRedactGps() || report.opsec_redacted;
+    if (!redact && !report.position.has_value()) {
+        report.position = currentGpsFix();
+    }
+
+    // Validate binary wire frame fits <= 180B LoRa MTU and build canonical CW string
+    const auto binary_frame = BrevityCodec::encodeBinary(report, redact);
+    const std::string cw_line = BrevityCodec::encodeCwBrevity(report, redact, cfg_.hf_cw.max_burst_chars);
+
+    CommsMessage msg;
+    msg.sender_callsign = report.callsign;
+    msg.recipient = "ALL";
+    msg.channel = channel.empty() ? cfg_.default_channel : channel;
+    msg.preferred_transport = preferred_transport;
+    msg.priority = report.priority;
+    msg.timestamp_utc = static_cast<int64_t>(report.timestamp_utc);
+    msg.payload = cw_line;
+    if (!redact && report.position.has_value()) {
+        msg.position = report.position;
+    }
+    (void)binary_frame;
+    return sendMessage(std::move(msg));
 }
 
 CommsMessage PaceRouter::sendMessage(CommsMessage msg) {
@@ -139,7 +195,6 @@ CommsMessage PaceRouter::sendMessage(CommsMessage msg) {
     }
     msg.is_inbound = false;
 
-    // Enforce OPSEC GPS redaction toggle
     bool redact = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -149,7 +204,6 @@ CommsMessage PaceRouter::sendMessage(CommsMessage msg) {
         msg.position.reset();
     }
 
-    // Deduplication check
     if (storage_ && storage_->hasMessage(msg.msg_id)) {
         if (auto existing = storage_->getMessage(msg.msg_id)) {
             return *existing;
@@ -162,7 +216,6 @@ CommsMessage PaceRouter::sendMessage(CommsMessage msg) {
         storage_->saveMessage(msg);
     }
 
-    // Hard EMCON enforcement before any transport dispatch
     if (emcon_ && !emcon_->isTxAllowed()) {
         msg.state = DeliveryState::BLOCKED_EMCON;
         if (storage_) {
@@ -172,7 +225,6 @@ CommsMessage PaceRouter::sendMessage(CommsMessage msg) {
         return msg;
     }
 
-    // Local loopback / IPC injection mode
     if (msg.preferred_transport == TransportType::LOCAL_BUS) {
         msg.actual_transport = TransportType::LOCAL_BUS;
         msg.state = DeliveryState::TX_SENT;
@@ -184,7 +236,6 @@ CommsMessage PaceRouter::sendMessage(CommsMessage msg) {
         return msg;
     }
 
-    // Build candidate transport list (manual lock vs AUTO_PACE failover)
     std::vector<TransportType> candidates;
     if (msg.preferred_transport != TransportType::AUTO_PACE) {
         candidates.push_back(msg.preferred_transport);
@@ -197,9 +248,7 @@ CommsMessage PaceRouter::sendMessage(CommsMessage msg) {
 
     for (TransportType candidate_type : candidates) {
         auto tr = getTransport(candidate_type);
-        if (!tr) {
-            continue;
-        }
+        if (!tr) continue;
         if (msg.preferred_transport == TransportType::AUTO_PACE && !tr->isAvailable()) {
             continue;
         }
@@ -253,7 +302,7 @@ bool PaceRouter::ingestInbound(CommsMessage msg) {
 
     if (storage_) {
         if (storage_->hasMessage(msg.msg_id)) {
-            return false;  // Deduplicated
+            return false;
         }
         storage_->ensureChannel(msg.channel);
         if (!storage_->saveMessage(msg)) {
@@ -261,7 +310,6 @@ bool PaceRouter::ingestInbound(CommsMessage msg) {
         }
         storage_->incrementChannelUnread(msg.channel, msg.timestamp_utc);
 
-        // Update peer roster from inbound packet metadata
         PeerInfo peer;
         peer.peer_id = msg.sender_callsign + "@" + toString(msg.actual_transport);
         peer.callsign = msg.sender_callsign;
@@ -294,6 +342,16 @@ std::vector<CommsMessage> PaceRouter::pollAll() {
         for (auto& pkt : packets) {
             if (ingestInbound(pkt)) {
                 received.push_back(std::move(pkt));
+            }
+        }
+        // Sync transport-discovered peers (NodeInfo, MeshCore contacts, MANET beacons) into SQLite
+        if (storage_) {
+            if (auto m = std::dynamic_pointer_cast<MeshtasticTransport>(tr)) {
+                for (const auto& p : m->discoveredPeers()) storage_->upsertPeer(p);
+            } else if (auto mc = std::dynamic_pointer_cast<MeshCoreTransport>(tr)) {
+                for (const auto& p : mc->discoveredPeers()) storage_->upsertPeer(p);
+            } else if (auto ip = std::dynamic_pointer_cast<IpManetTransport>(tr)) {
+                for (const auto& p : ip->discoveredPeers()) storage_->upsertPeer(p);
             }
         }
     }

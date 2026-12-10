@@ -1,3 +1,19 @@
+/**
+ * @file        include/ordnance/comms/transports/KiloCwTransport.hpp
+ * @brief       Zero-configuration HF QRP CW transport bridging KiloCW over ordnanced ZeroMQ topics.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Bridges inbound ordnance.rf.decoded frames into #KILOCW-HF and dispatches sanitized,
+ * prosign-framed uppercase bursts onto ordnance.rf.tx while enforcing EmconGuard TX lockouts.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #pragma once
 
 #include <deque>

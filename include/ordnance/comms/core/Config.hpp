@@ -1,3 +1,20 @@
+/**
+ * @file        include/ordnance/comms/core/Config.hpp
+ * @brief       TOML configuration loader for operator identity, PACE order, IPC, and hardware drivers.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Parses /etc/ordnance/operator.toml, /etc/ordnance/comms.toml, and ~/.config/ordnance/comms.toml
+ * with environment variable and CLI override support. Defaults are 100% offline-first and safe
+ * when hardware devices or configuration files are absent.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #pragma once
 
 #include <cstdint>
@@ -17,13 +34,9 @@ struct OperatorConfig {
 
 struct IpcConfig {
     bool enabled{true};
-    // Daemon PUB socket that OrdnanceComms subscribes to (ordnance.sys.emcon, ordnance.rf.decoded, etc.)
     std::string sub_endpoint{"ipc:///run/ordnance/bus.pub.sock"};
-    // Daemon SUB socket that OrdnanceComms publishes to (ordnance.comms.tx, ordnance.rf.tx, etc.)
     std::string pub_endpoint{"ipc:///run/ordnance/bus.sub.sock"};
-    // Optional REQ/REP control endpoint
     std::string req_endpoint{"ipc:///run/ordnance/control.req.sock"};
-    // Fallback TCP endpoints when UDS /run/ordnance is unavailable (macOS/dev)
     std::string fallback_sub_endpoint{"tcp://127.0.0.1:5555"};
     std::string fallback_pub_endpoint{"tcp://127.0.0.1:5556"};
     int reconnect_interval_ms{1000};
@@ -44,16 +57,21 @@ struct PaceConfig {
 struct IpManetConfig {
     bool enabled{true};
     std::string interface_name{"bat0"};
-    std::string multicast_group{"239.255.73.88"};
-    uint16_t port{47388};
+    std::string bind_address{"0.0.0.0"};
+    std::string multicast_group{"239.255.77.88"};
+    uint16_t port{57788};
     std::vector<std::string> peers;
-    int beacon_interval_sec{30};
+    int beacon_interval_sec{10};
     bool enable_loopback{true};
+    bool require_ack{false};
+    int ack_timeout_ms{250};
+    int max_retries{3};
+    std::string mgmt_ip;  // Optional Doodle Labs / Microhard management IP for RSSI polling
 };
 
 struct MeshtasticConfig {
     bool enabled{true};
-    std::string serial_device{"/dev/ttyUSB0"};
+    std::string serial_device{"/dev/ttyUSB0"};  // Supports "auto" for VID/PID discovery
     int baud_rate{115200};
     bool use_ordnance_mesh_bridge{true};
     int channel_index{0};
@@ -61,7 +79,7 @@ struct MeshtasticConfig {
 
 struct MeshCoreConfig {
     bool enabled{true};
-    std::string serial_device{"/dev/ttyACM0"};
+    std::string serial_device{"/dev/ttyACM0"};  // Supports "auto" for VID/PID discovery
     int baud_rate{115200};
     bool companion_mode{true};
 };
@@ -87,8 +105,6 @@ struct Config {
     std::string emcon_state_file{"/run/ordnance/emcon.state"};
     std::string default_channel{"PRIMARY"};
 
-    // Loads defaults, then /etc/ordnance/operator.toml, /etc/ordnance/comms.toml,
-    // ~/.config/ordnance/comms.toml, and any explicitly specified override files.
     static Config load(
         const std::string& comms_override_path = "",
         const std::string& operator_override_path = "");

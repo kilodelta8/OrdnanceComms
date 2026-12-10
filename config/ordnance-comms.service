@@ -1,6 +1,16 @@
+##
+# @file        config/ordnance-comms.service
+# @brief       Systemd service unit for headless OrdnanceComms PACE router daemon.
+# @author      John S. Durham
+# @date        2026-12-10
+# @version     0.2.0-alpha
+# @copyright   GNU General Public License v3.0 (GPL-3.0)
+# @details     Installed to /lib/systemd/system/ordnance-comms.service for boot-time routing.
+##
+
 [Unit]
 Description=OrdnanceComms Unified Multi-Transport Tactical Messaging & PACE Router
-Documentation=https://github.com/kilodelta8/OrdnanceComms
+Documentation=https://kilodelta8.github.io/OrdnanceComms/
 After=network-online.target ordnanced.service
 Wants=network-online.target
 

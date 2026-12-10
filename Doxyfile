@@ -1,0 +1,43 @@
+##
+# @file        Doxyfile
+# @brief       Doxygen configuration generating API documentation for OrdnanceComms into docs/api/.
+# @author      John S. Durham
+# @date        2026-12-10
+# @version     0.2.0-alpha
+# @copyright   GNU General Public License v3.0 (GPL-3.0)
+# @details     Indexes C++20 headers/sources alongside filtered CMake, Shell, YAML, TOML, Python,
+#              and web files using scripts/doxygen_filter.py for full repository documentation.
+##
+
+PROJECT_NAME           = "OrdnanceComms"
+PROJECT_NUMBER         = "0.2.0-alpha"
+PROJECT_BRIEF          = "OrdnanceOS Unified Multi-Transport Tactical Messaging & PACE Router"
+OUTPUT_DIRECTORY       = docs/api
+HTML_OUTPUT            = .
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+GENERATE_XML           = NO
+
+INPUT                  = include src tests scripts config cmake CMakeLists.txt README.md docs/PROTOCOL_SPEC.md
+RECURSIVE              = YES
+EXCLUDE_PATTERNS       = */build/* */vendor/* */_deps/* */.git/* */docs/api/*
+
+FILE_PATTERNS          = *.hpp *.cpp *.h *.c *.sh *.py *.toml *.yml *.yaml *.txt *.md *.js *.css *.html
+EXTENSION_MAPPING      = sh=C py=C toml=C yml=C yaml=C txt=C js=C css=C
+INPUT_FILTER           = "python3 scripts/doxygen_filter.py"
+
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = NO
+EXTRACT_STATIC         = YES
+JAVADOC_AUTOBRIEF      = YES
+MARKDOWN_SUPPORT       = YES
+USE_MDFILE_AS_MAINPAGE = README.md
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+STRIP_CODE_COMMENTS    = NO
+WARN_IF_UNDOCUMENTED   = NO
+QUIET                  = YES
+HAVE_DOT               = YES
+CALL_GRAPH             = NO
+CALLER_GRAPH           = NO
+HTML_COLORSTYLE        = DARK

@@ -1,3 +1,13 @@
+##
+# @file        assets/ordnance-comms.desktop
+# @brief       XDG desktop launcher entry for OrdnanceOS application menus and Control Center.
+# @author      John S. Durham
+# @date        2026-12-10
+# @version     0.2.0-alpha
+# @copyright   GNU General Public License v3.0 (GPL-3.0)
+# @details     Installed to /usr/share/applications/ordnance-comms.desktop.
+##
+
 [Desktop Entry]
 Version=1.0
 Type=Application
@@ -10,5 +20,6 @@ Terminal=false
 Categories=Network;HamRadio;Utility;
 Keywords=ordnance;comms;pace;manet;meshtastic;meshcore;kilocw;emcon;radio;tactical;
 StartupNotify=true
+StartupWMClass=ordnance-comms
 X-OrdnanceOS-Category=Comms
 X-OrdnanceOS-ControlCenter=true

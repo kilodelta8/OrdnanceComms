@@ -1,4 +1,23 @@
+/**
+ * @file        src/ui/TuiApp.cpp
+ * @brief       FTXUI reactive terminal UI with Ctrl+B Brevity Composer and EMCON lockout banner.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Mirrors the desktop GUI 3-pane tactical layout for headless Raspberry Pi field nodes,
+ * SSH sessions, and TTY consoles, featuring live EMCON badges, transport pills, active peer
+ * roster, and Ctrl+B BrevityCodec live binary (<=180B) & HF CW (<=120c) preview composer.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #include "ordnance/comms/ui/TuiApp.hpp"
+
+#include "ordnance/comms/protocol/BrevityCodec.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -32,7 +51,6 @@ int TuiApp::run() {
 
 namespace {
 
-// OrdnanceOS olive-drab / low-light EmComm palette
 const ftxui::Color kSlateBg = ftxui::Color::RGB(0x12, 0x14, 0x12);
 const ftxui::Color kOlivePrimary = ftxui::Color::RGB(0x55, 0x6B, 0x2F);
 const ftxui::Color kOliveDark = ftxui::Color::RGB(0x4B, 0x53, 0x20);
@@ -59,7 +77,6 @@ int TuiApp::run() {
 
     auto screen = ScreenInteractive::Fullscreen();
 
-    // State
     std::vector<std::string> channel_names = {
         "PRIMARY", "EMERGENCY", "OPSEC", "WX-INTEL", "LOGISTICS", "KILOCW-HF"
     };
@@ -85,8 +102,30 @@ int TuiApp::run() {
 
     bool attach_gps = false;
     bool show_brevity = false;
+    int brevity_type_idx = 0;
+    std::vector<std::string> brevity_tabs = {"SITREP", "SALUTE", "MEDEVAC-9", "WX-OBS", "COMMS-CHECK"};
+    std::string brevity_notes = "BASECAMP SECURE";
     std::string compose_text;
-    std::string status_banner = "READY — [Tab] Focus | [F1-F5] Transport | [Enter] TX | [Esc] EMCON Check | [Ctrl+Q] Quit";
+    std::string status_banner = "READY — [Tab] Focus | [F1-F5] Transport | [Ctrl+B] Brevity | [Enter] TX | [Esc] EMCON | [Ctrl+Q] Quit";
+
+    auto buildActiveBrevity = [&]() {
+        constexpr BrevityType map_types[] = {
+            BrevityType::SITREP, BrevityType::SALUTE, BrevityType::MEDEVAC9,
+            BrevityType::WXOBS, BrevityType::COMMSCHK
+        };
+        BrevityReport rep;
+        rep.type = map_types[static_cast<std::size_t>(brevity_type_idx)];
+        rep.priority = priority_values[static_cast<std::size_t>(selected_priority_idx)];
+        rep.callsign = router_->config().op.callsign;
+        rep.grid_square = router_->config().op.grid_square;
+        rep.position = router_->currentGpsFix();
+        rep.opsec_redacted = router_->opsecRedactGps();
+        rep.personnel_count = 4;
+        rep.fuel_pct = 80;
+        rep.water_pct = 90;
+        rep.notes = brevity_notes;
+        return rep;
+    };
 
     auto doSend = [&]() {
         if (compose_text.empty()) return;
@@ -112,10 +151,10 @@ int TuiApp::run() {
         }
     };
 
-    // Components
     auto channel_menu = Menu(&channel_names, &selected_channel_idx);
     auto transport_toggle = Toggle(&transport_labels, &selected_transport_idx);
     auto priority_toggle = Toggle(&priority_labels, &selected_priority_idx);
+    auto brevity_toggle = Toggle(&brevity_tabs, &brevity_type_idx);
 
     InputOption input_opt;
     input_opt.on_enter = doSend;
@@ -124,24 +163,20 @@ int TuiApp::run() {
 
     auto send_btn = Button(" [TX SEND] ", doSend);
     auto gps_cb = Checkbox("GPS", &attach_gps);
-    auto brevity_btn = Button(" BREVITY ", [&] { show_brevity = !show_brevity; });
-
-    auto insertBrevity = [&](const std::string& tpl) {
-        compose_text = buildBrevityTemplate(
-            tpl,
-            router_->config().op.callsign,
-            router_->config().op.grid_square,
-            router_->currentGpsFix());
+    auto brevity_btn = Button(" BREVITY(Ctrl+B) ", [&] { show_brevity = !show_brevity; });
+    auto brevity_send_btn = Button(" [TX BREVITY] ", [&] {
+        const auto rep = buildActiveBrevity();
+        const std::string ch = channel_names[static_cast<std::size_t>(selected_channel_idx)];
+        const auto res = router_->sendBrevityReport(
+            rep, ch, transport_values[static_cast<std::size_t>(selected_transport_idx)]);
+        status_banner = "BREVITY [" + toString(res.state) + "] VIA " + toString(res.actual_transport);
         show_brevity = false;
-        status_banner = "LOADED BREVITY TEMPLATE: " + tpl;
-    };
-
-    auto b_sitrep = Button("SITREP", [&] { insertBrevity("SITREP"); });
-    auto b_salute = Button("SALUTE", [&] { insertBrevity("SALUTE"); });
-    auto b_medevac = Button("MEDEVAC-9LINE", [&] { insertBrevity("MEDEVAC-9LINE"); });
-    auto b_wx = Button("WX-OBS", [&] { insertBrevity("WX-OBS"); });
-    auto b_check = Button("COMMS-CHECK", [&] { insertBrevity("COMMS-CHECK"); });
-    auto brevity_bar = Container::Horizontal({b_sitrep, b_salute, b_medevac, b_wx, b_check});
+    });
+    auto brevity_load_btn = Button(" [LOAD] ", [&] {
+        compose_text = BrevityCodec::encodeCwBrevity(buildActiveBrevity(), router_->opsecRedactGps());
+        show_brevity = false;
+    });
+    auto brevity_bar = Container::Horizontal({brevity_toggle, brevity_load_btn, brevity_send_btn});
 
     auto controls_row = Container::Horizontal({
         transport_toggle,
@@ -158,7 +193,6 @@ int TuiApp::run() {
         compose_input
     });
 
-    // Background polling thread for live EMCON & incoming RX
     std::atomic<bool> alive{true};
     std::thread bg_poll([&]() {
         while (alive.load()) {
@@ -177,7 +211,6 @@ int TuiApp::run() {
         const bool tx_ok = emcon ? emcon->isTxAllowed() : true;
         const EmconLevel lvl = emcon ? emcon->level() : EmconLevel::NORMAL;
 
-        // EMCON Badge
         Element emcon_badge;
         if (lvl == EmconLevel::SILENT || lvl == EmconLevel::RECEIVE_ONLY) {
             emcon_badge = text(" " + toString(lvl) + " [TX LOCKED] ") | bold | color(Color::White) | bgcolor(kRed);
@@ -187,7 +220,6 @@ int TuiApp::run() {
             emcon_badge = text(" EMCON-NORMAL ") | bold | color(Color::Black) | bgcolor(kGreen);
         }
 
-        // Transport health pills
         const auto metrics = router_->allTransportMetrics();
         auto makePill = [&](TransportType t, const std::string& label) {
             auto it = metrics.find(t);
@@ -213,7 +245,6 @@ int TuiApp::run() {
             makePill(TransportType::HF_CW, "KiloCW")
         }) | bgcolor(Color::RGB(0x1A, 0x1E, 0x1A));
 
-        // Left sidebar: channels + peer roster
         Elements peer_lines;
         const auto peers = router_->storage() ? router_->storage()->getPeers() : std::vector<PeerInfo>{};
         if (peers.empty()) {
@@ -237,7 +268,6 @@ int TuiApp::run() {
             vbox(std::move(peer_lines)) | flex
         }) | borderStyled(LIGHT, kOlivePrimary) | size(WIDTH, EQUAL, 28);
 
-        // Center message feed
         const std::string active_ch = channel_names[static_cast<std::size_t>(selected_channel_idx)];
         const auto messages = router_->storage()
                                   ? router_->storage()->getMessagesByChannel(active_ch, 50)
@@ -277,7 +307,6 @@ int TuiApp::run() {
             vbox(std::move(msg_rows)) | yframe | flex
         }) | borderStyled(LIGHT, kOlivePrimary) | flex;
 
-        // Bottom compose deck
         Elements compose_elems;
         if (!tx_ok) {
             compose_elems.push_back(
@@ -297,10 +326,15 @@ int TuiApp::run() {
             send_btn->Render()
         }));
         if (show_brevity) {
+            const auto rep = buildActiveBrevity();
+            const auto bin = BrevityCodec::encodeBinary(rep, router_->opsecRedactGps());
+            const std::string cw = BrevityCodec::encodeCwBrevity(rep, router_->opsecRedactGps());
             compose_elems.push_back(hbox({
-                text(" TEMPLATES: ") | bold | color(kAmber),
-                brevity_bar->Render()
+                text(" BREVITY: ") | bold | color(kAmber),
+                brevity_bar->Render(),
+                text("  BIN:" + std::to_string(bin.size()) + "/180B  CW:" + std::to_string(cw.size()) + "/120c") | color(kCyan)
             }));
+            compose_elems.push_back(text(" PREVIEW: " + cw) | color(kAmber));
         }
         compose_elems.push_back(hbox({
             text(" MSG> ") | bold | color(kGreen),
@@ -320,6 +354,10 @@ int TuiApp::run() {
     auto app = CatchEvent(renderer, [&](Event event) {
         if (event == Event::Character('\x11')) {  // Ctrl+Q
             screen.Exit();
+            return true;
+        }
+        if (event == Event::Character('\x02')) {  // Ctrl+B
+            show_brevity = !show_brevity;
             return true;
         }
         if (event == Event::Escape) {

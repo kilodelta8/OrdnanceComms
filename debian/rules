@@ -1,4 +1,14 @@
 #!/usr/bin/make -f
+##
+# @file        debian/rules
+# @brief       Debian debhelper build rules for OrdnanceComms using CMake + Ninja.
+# @author      John S. Durham
+# @date        2026-12-10
+# @version     0.2.0-alpha
+# @copyright   GNU General Public License v3.0 (GPL-3.0)
+# @details     Configures hardened Release builds with GUI, TUI, and unit test verification.
+##
+
 export DH_VERBOSE = 1
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 

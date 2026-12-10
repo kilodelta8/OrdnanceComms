@@ -1,3 +1,19 @@
+/**
+ * @file        src/core/Storage.cpp
+ * @brief       Thread-safe SQLite3 WAL persistence implementation for messages, peers, and outbox.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Implements RAII prepared-statement persistence with msg_id deduplication, default tactical
+ * channel seeding, outbox retry tracking, and active peer roster upserts.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #include "ordnance/comms/core/Storage.hpp"
 
 #include <sqlite3.h>

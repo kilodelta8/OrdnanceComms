@@ -1,10 +1,23 @@
+##
+# @file        .gitignore
+# @brief       Git ignore patterns for CMake builds, vendor caches, Debian artifacts, and SQLite WAL files.
+# @author      John S. Durham
+# @date        2026-12-10
+# @version     0.2.0-alpha
+# @copyright   GNU General Public License v3.0 (GPL-3.0)
+# @details     Keeps generated build trees, Doxygen API output, and runtime DB files untracked.
+##
+
 build/
 cmake-build-*/
 vendor/
+docs/api/
+dist/
 *.deb
 *.buildinfo
 *.changes
 *.ddeb
+*.tar.gz
 .DS_Store
 *.sqlite
 *.sqlite-wal

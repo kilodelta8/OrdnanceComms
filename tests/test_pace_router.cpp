@@ -1,4 +1,20 @@
-#include <cassert>
+/**
+ * @file        tests/test_pace_router.cpp
+ * @brief       Unit tests for PaceRouter failover, deduplication, OPSEC redaction, and CW chunking.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Verifies automatic Primary -> Alternate -> Contingency -> Emergency failover, msg_id
+ * deduplication, OPSEC GPS stripping, and HF CW prosign burst formatting.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -10,6 +26,14 @@
 #include "ordnance/comms/core/PaceRouter.hpp"
 #include "ordnance/comms/core/Storage.hpp"
 #include "ordnance/comms/transports/ITransport.hpp"
+
+#define REQUIRE(cond)                                                              \
+    do {                                                                           \
+        if (!(cond)) {                                                             \
+            std::cerr << "[FAIL] " << __FILE__ << ":" << __LINE__ << ": " #cond "\n"; \
+            std::exit(1);                                                          \
+        }                                                                          \
+    } while (0)
 
 using namespace ordnance::comms;
 
@@ -82,7 +106,7 @@ void testPaceFailover() {
 
     auto emcon = std::make_shared<EmconGuard>("");
     auto storage = std::make_shared<Storage>();
-    assert(storage->open(":memory:"));
+    REQUIRE(storage->open(":memory:"));
 
     PaceRouter router(cfg, emcon, storage);
     auto manet = std::make_shared<MockTransport>(TransportType::IP_MANET, false);
@@ -101,10 +125,10 @@ void testPaceFailover() {
     m1.payload = "BASECAMP ESTABLISHED GRID EM79";
     m1.preferred_transport = TransportType::AUTO_PACE;
     const CommsMessage r1 = router.sendMessage(m1);
-    assert(r1.state == DeliveryState::TX_SENT);
-    assert(r1.actual_transport == TransportType::MESHTASTIC);
-    assert(mesh->sent_messages.size() == 1);
-    assert(cw->sent_messages.empty());
+    REQUIRE(r1.state == DeliveryState::TX_SENT);
+    REQUIRE(r1.actual_transport == TransportType::MESHTASTIC);
+    REQUIRE(mesh->sent_messages.size() == 1);
+    REQUIRE(cw->sent_messages.empty());
 
     // 2. Now MESHTASTIC fails TX -> fails over to Emergency (HF_CW)
     mesh->setFailSend(true);
@@ -112,17 +136,17 @@ void testPaceFailover() {
     m2.payload = "Fallback test over HF CW!";
     m2.preferred_transport = TransportType::AUTO_PACE;
     const CommsMessage r2 = router.sendMessage(m2);
-    assert(r2.state == DeliveryState::TX_SENT);
-    assert(r2.actual_transport == TransportType::HF_CW);
-    assert(cw->sent_messages.size() == 1);
-    assert(cw->sent_messages[0].payload == "FALLBACK TEST OVER HF CW AR K");
+    REQUIRE(r2.state == DeliveryState::TX_SENT);
+    REQUIRE(r2.actual_transport == TransportType::HF_CW);
+    REQUIRE(cw->sent_messages.size() == 1);
+    REQUIRE(cw->sent_messages[0].payload == "FALLBACK TEST OVER HF CW AR K");
 
     // 3. Deduplication: sending same msg_id again does not re-transmit
     const std::size_t prev_cw_count = cw->sent_messages.size();
     CommsMessage dup = r2;
     const CommsMessage r2_dup = router.sendMessage(dup);
-    assert(r2_dup.msg_id == r2.msg_id);
-    assert(cw->sent_messages.size() == prev_cw_count);
+    REQUIRE(r2_dup.msg_id == r2.msg_id);
+    REQUIRE(cw->sent_messages.size() == prev_cw_count);
 
     // 4. OPSEC GPS redaction toggle strips position before TX
     router.setOpsecRedactGps(true);
@@ -130,9 +154,9 @@ void testPaceFailover() {
     m3.payload = "Sensitive movement";
     m3.position = GeoPoint{39.1234, -84.5678, 250.0};
     const CommsMessage r3 = router.sendMessage(m3);
-    assert(r3.state == DeliveryState::TX_SENT);
-    assert(!r3.position.has_value());
-    assert(!cw->sent_messages.back().position.has_value());
+    REQUIRE(r3.state == DeliveryState::TX_SENT);
+    REQUIRE(!r3.position.has_value());
+    REQUIRE(!cw->sent_messages.back().position.has_value());
 
     std::cout << "[PASS] testPaceFailover\n";
 }
@@ -144,18 +168,18 @@ void testCwChunkingAndSanitization() {
         "x-ray yankee zulu \xF0\x9F\x93\xA1 grid EM79!";
 
     const auto bursts = formatForCw(long_msg, 60, true);
-    assert(bursts.size() >= 3);
+    REQUIRE(bursts.size() >= 3);
     for (std::size_t i = 0; i < bursts.size(); ++i) {
-        assert(bursts[i].size() <= 60);
+        REQUIRE(bursts[i].size() <= 60);
         // Verify uppercase & ASCII only
         for (unsigned char c : bursts[i]) {
-            assert(c < 0x80);
-            assert(!(c >= 'a' && c <= 'z'));
+            REQUIRE(c < 0x80);
+            REQUIRE(!(c >= 'a' && c <= 'z'));
         }
         if (i + 1 < bursts.size()) {
-            assert(bursts[i].ends_with(" AR"));
+            REQUIRE(bursts[i].ends_with(" AR"));
         } else {
-            assert(bursts[i].ends_with(" AR K"));
+            REQUIRE(bursts[i].ends_with(" AR K"));
         }
     }
 
@@ -167,7 +191,7 @@ void testCwChunkingAndSanitization() {
 
     auto emcon = std::make_shared<EmconGuard>("");
     auto storage = std::make_shared<Storage>();
-    assert(storage->open(":memory:"));
+    REQUIRE(storage->open(":memory:"));
 
     PaceRouter router(cfg, emcon, storage);
     auto cw = std::make_shared<MockTransport>(TransportType::HF_CW, true);
@@ -178,9 +202,9 @@ void testCwChunkingAndSanitization() {
     msg.preferred_transport = TransportType::HF_CW;
     msg.payload = long_msg;
     const CommsMessage res = router.sendMessage(msg);
-    assert(res.state == DeliveryState::TX_SENT);
-    assert(res.actual_transport == TransportType::HF_CW);
-    assert(cw->sent_messages.size() == bursts.size());
+    REQUIRE(res.state == DeliveryState::TX_SENT);
+    REQUIRE(res.actual_transport == TransportType::HF_CW);
+    REQUIRE(cw->sent_messages.size() == bursts.size());
 
     std::cout << "[PASS] testCwChunkingAndSanitization (" << bursts.size() << " bursts)\n";
 }

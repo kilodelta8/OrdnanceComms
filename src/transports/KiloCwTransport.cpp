@@ -1,3 +1,19 @@
+/**
+ * @file        src/transports/KiloCwTransport.cpp
+ * @brief       KiloCW HF QRP Morse ZeroMQ transport driver implementation.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Publishes formatted CW bursts on ordnance.rf.tx and ingests decoded Morse frames from
+ * ordnance.rf.decoded into #KILOCW-HF, strictly enforcing EmconGuard TX lockouts.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #include "ordnance/comms/transports/KiloCwTransport.hpp"
 
 namespace ordnance::comms {

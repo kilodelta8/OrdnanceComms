@@ -1,3 +1,20 @@
+/**
+ * @file        include/ordnance/comms/core/EmconGuard.hpp
+ * @brief       Emission Control (EMCON) state monitor and hard transmit lockout gate.
+ * @author      John S. Durham
+ * @date        2026-12-10
+ * @version     0.2.0-alpha
+ * @copyright   GNU General Public License v3.0 (GPL-3.0)
+ *
+ * @details
+ * Monitors /run/ordnance/emcon.state and ordnanced ZMQ ordnance.sys.emcon events.
+ * Guarantees synchronous TX hard-blocking under EMCON_SILENT and RECEIVE_ONLY across
+ * both PaceRouter and every hardware transport driver boundary.
+ *
+ * @see         https://kilodelta8.github.io/OrdnanceComms/
+ * @ingroup     OrdnanceComms
+ */
+
 #pragma once
 
 #include <atomic>

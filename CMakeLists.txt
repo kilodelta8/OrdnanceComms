@@ -1,6 +1,18 @@
+##
+# @file        CMakeLists.txt
+# @brief       Top-level CMake build, dependency resolution, and packaging configuration for OrdnanceComms.
+# @author      John S. Durham
+# @date        2026-12-10
+# @version     0.2.0-alpha
+# @copyright   GNU General Public License v3.0 (GPL-3.0)
+# @details     Compiles modern C++20 ordnance_comms_core, ordnance-comms (Dear ImGui GUI + FTXUI TUI
+#              + CLI + daemon), and unit/integration tests with strict -Wall -Wextra -Wpedantic flags
+#              across Ubuntu Linux (x86_64/arm64) and macOS with offline vendor cache support.
+##
+
 cmake_minimum_required(VERSION 3.20)
 project(OrdnanceComms
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "OrdnanceOS Unified Multi-Transport Tactical Messaging & PACE Router"
     LANGUAGES C CXX
 )
@@ -22,7 +34,6 @@ include(GNUInstallDirs)
 include(FetchContent)
 include(CTest)
 
-# Helper to honor offline vendor cache when pre-populated
 function(ordnance_declare_dep name repo tag)
     set(local_dir "${ORDNANCE_VENDOR_DIR}/${name}")
     if(EXISTS "${local_dir}")
@@ -63,7 +74,6 @@ else()
     set(ORDNANCE_SQLITE_TARGET SQLite::SQLite3)
 endif()
 
-# ZeroMQ: prefer system libzmq3-dev, fall back to FetchContent if absent
 set(ORDNANCE_ZMQ_TARGET "")
 if(PkgConfig_FOUND)
     pkg_check_modules(LIBZMQ IMPORTED_TARGET libzmq)
@@ -198,7 +208,7 @@ if(ORDNANCE_ENABLE_GUI)
 endif()
 
 # ---------------------------------------------------------------------------
-# Strict Compiler Warnings for OrdnanceComms Targets
+# Strict Compiler Warnings
 # ---------------------------------------------------------------------------
 add_library(ordnance_warnings INTERFACE)
 target_compile_options(ordnance_warnings INTERFACE
@@ -214,7 +224,9 @@ add_library(ordnance_comms_core STATIC
     src/core/Message.cpp
     src/core/PaceRouter.cpp
     src/core/Storage.cpp
+    src/hal/PosixSerialPort.cpp
     src/ipc/OrdnancedClient.cpp
+    src/protocol/BrevityCodec.cpp
     src/transports/MeshtasticTransport.cpp
     src/transports/MeshCoreTransport.cpp
     src/transports/IpManetTransport.cpp
@@ -242,13 +254,11 @@ target_link_libraries(ordnance_comms_core PRIVATE ordnance_warnings)
 # ---------------------------------------------------------------------------
 # Main Executable: ordnance-comms
 # ---------------------------------------------------------------------------
-set(ORDNANCE_APP_SOURCES
+add_executable(ordnance-comms
     src/main.cpp
     src/ui/TuiApp.cpp
     src/ui/GuiApp.cpp
 )
-
-add_executable(ordnance-comms ${ORDNANCE_APP_SOURCES})
 target_link_libraries(ordnance-comms PRIVATE
     ordnance_comms_core
     ordnance_warnings
@@ -283,7 +293,7 @@ if(ORDNANCE_BUILD_TESTS AND BUILD_TESTING)
 endif()
 
 # ---------------------------------------------------------------------------
-# Install Rules (used by CMake install & Debian packaging)
+# Install Rules
 # ---------------------------------------------------------------------------
 install(TARGETS ordnance-comms
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
@@ -298,9 +308,25 @@ install(FILES assets/ordnance-comms.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
 )
 
+foreach(_icon_sz 16 24 32 48 64 128 256 512)
+    install(FILES "assets/icons/hicolor/${_icon_sz}x${_icon_sz}/apps/ordnance-comms.png"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/${_icon_sz}x${_icon_sz}/apps"
+    )
+endforeach()
+
 install(FILES assets/icons/ordnance-comms.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
 )
+
+install(FILES assets/icons/ordnance-comms.png
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/pixmaps
+)
+
+if(APPLE)
+    install(FILES assets/macos/OrdnanceComms.icns assets/macos/Info.plist
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/ordnance-comms
+    )
+endif()
 
 install(FILES config/ordnance-comms.service
     DESTINATION /lib/systemd/system

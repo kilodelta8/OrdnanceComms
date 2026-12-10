@@ -1,5 +1,7 @@
 usr/bin/ordnance-comms
-etc/ordnance/comms.toml
 usr/share/applications/ordnance-comms.desktop
+usr/share/icons/hicolor/*/apps/ordnance-comms.png
 usr/share/icons/hicolor/scalable/apps/ordnance-comms.svg
+usr/share/pixmaps/ordnance-comms.png
+etc/ordnance/comms.toml
 lib/systemd/system/ordnance-comms.service
