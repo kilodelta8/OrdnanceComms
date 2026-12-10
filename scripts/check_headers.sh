@@ -22,7 +22,7 @@ while IFS= read -r -d '' file; do
 
     # Skip generated build artifacts, VCS internals, binary media assets, license text, and strict Debian parser files
     case "${rel}" in
-        .git/*|build/*|vendor/*|docs/api/*|LICENSE|debian/compat|debian/changelog|debian/copyright|debian/control|debian/ordnance-comms.install|*.png|*.jpg|*.jpeg|*.gif|*.ico|*.icns|*.webp|*.pdf|*.ttf|*.otf)
+        .git/*|build/*|vendor/*|docs/api/*|dist/*|obj-*/*|debian/tmp/*|debian/ordnance-comms/*|debian/.debhelper/*|debian/files|debian/*.substvars|debian/*-stamp|debian/*.log|LICENSE|debian/compat|debian/changelog|debian/copyright|debian/control|debian/ordnance-comms.install|*.png|*.jpg|*.jpeg|*.gif|*.ico|*.icns|*.webp|*.pdf|*.ttf|*.otf)
             continue
             ;;
     esac
@@ -32,7 +32,7 @@ while IFS= read -r -d '' file; do
         echo "[MISSING HEADER] ${rel}"
         MISSING=$((MISSING + 1))
     fi
-done < <(find "${ROOT_DIR}" -type f -not -path '*/.git/*' -not -path '*/build/*' -not -path '*/vendor/*' -not -path '*/docs/api/*' -print0 | sort -z)
+done < <(find "${ROOT_DIR}" -type f -not -path '*/.git/*' -not -path '*/build/*' -not -path '*/vendor/*' -not -path '*/docs/api/*' -not -path '*/dist/*' -not -path '*/obj-*/*' -not -path '*/debian/tmp/*' -not -path '*/debian/ordnance-comms/*' -not -path '*/debian/.debhelper/*' -print0 | sort -z)
 
 if [[ "${MISSING}" -gt 0 ]]; then
     echo "[FAIL] ${MISSING} file(s) missing mandatory Doxygen header (@author      John S. Durham)."
