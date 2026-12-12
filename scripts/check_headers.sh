@@ -8,7 +8,8 @@
 # @copyright   GNU General Public License v3.0 (GPL-3.0)
 # @details     Scans repository source, build, script, and doc files for the
 #              standard @author John S. Durham Doxygen block while ignoring
-#              build directories, binary assets, and debhelper staging files.
+#              build directories, third-party vendor caches, binary assets,
+#              and debhelper staging artifacts.
 ##
 
 set -euo pipefail
@@ -22,10 +23,10 @@ while IFS= read -r -d '' file; do
   rel="${file#./}"
 
   case "$rel" in
-    .git/*|build/*|build-*/*|obj-*/*|docs/api/*|assets/raw/*|assets/icons/*|assets/logo/*|assets/macos/*|assets/social-preview.png|docs/assets/*|LICENSE|.gitignore|.gitattributes)
+    .git/*|vendor/*|build/*|build-*/*|obj-*/*|docs/api/*|assets/raw/*|assets/icons/*|assets/logo/*|assets/macos/*|assets/social-preview.png|docs/assets/*|LICENSE|.gitignore|.gitattributes)
       continue
       ;;
-    debian/*.debhelper|debian/*.substvars|debian/files|debian/.debhelper/*|debian/tmp/*|debian/ordnance-comms/*|debian/changelog|debian/compat|debian/control|debian/copyright|debian/*.install|debian/*.service)
+    debian/*.debhelper|debian/*.debhelper.log|debian/*-stamp|debian/*.substvars|debian/files|debian/.debhelper/*|debian/tmp/*|debian/ordnance-comms/*|debian/changelog|debian/compat|debian/control|debian/copyright|debian/*.install|debian/*.service)
       continue
       ;;
     *.png|*.jpg|*.jpeg|*.webp|*.ico|*.icns|*.svg|*.deb|*.tar.gz|*.dmg|*.sqlite|*.db)
