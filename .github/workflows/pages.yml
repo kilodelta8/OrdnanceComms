@@ -2,11 +2,12 @@
 # @file        .github/workflows/pages.yml
 # @brief       Build Doxygen API docs and deploy GitHub Pages site from main
 # @author      John S. Durham
-# @date        2026-12-12
+# @date        2026-12-14
 # @version     0.2.0-alpha
 # @copyright   GNU General Public License v3.0 (GPL-3.0)
-# @details     Triggered strictly on pushes to main (or manual dispatch).
-#              Excluded from v* tags to comply with github-pages environment rules.
+# @details     Packages docs/ directly with actions/upload-artifact@v4 as
+#              github-pages so actions/deploy-pages@v4 locates the artifact
+#              reliably on every push to main.
 ##
 
 name: Deploy GitHub Pages & Doxygen Docs
@@ -60,10 +61,17 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
+      - name: Package docs into Pages tar archive
+        run: |
+          mkdir -p _pages_pkg
+          tar --dereference --hard-dereference -cvf _pages_pkg/artifact.tar -C docs .
+
       - name: Upload GitHub Pages artifact
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-artifact@v4
         with:
-          path: docs
+          name: github-pages
+          path: _pages_pkg/artifact.tar
+          retention-days: 1
 
       - name: Deploy to GitHub Pages
         id: deployment
