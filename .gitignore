@@ -27,3 +27,4 @@ dist/
 *.db-shm
 compile_commands.json
 build*/
+imgui.ini
