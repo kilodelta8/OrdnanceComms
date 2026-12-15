@@ -109,8 +109,8 @@ jobs:
 
       - name: Install Homebrew & Pillow dependencies
         run: |
-          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-          brew install cmake ninja zeromq cppzmq sqlite sdl2
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENCY_CHECK=1
+          brew install zeromq cppzmq sdl2
           python3 -m venv /tmp/ordnance_pil_venv
           /tmp/ordnance_pil_venv/bin/pip install --quiet pillow
 
