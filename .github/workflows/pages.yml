@@ -2,12 +2,11 @@
 # @file        .github/workflows/pages.yml
 # @brief       Build Doxygen API docs and deploy GitHub Pages site from main
 # @author      John S. Durham
-# @date        2026-12-14
+# @date        2026-12-17
 # @version     0.2.0-alpha
 # @copyright   GNU General Public License v3.0 (GPL-3.0)
-# @details     Packages docs/ directly with actions/upload-artifact@v4 as
-#              github-pages so actions/deploy-pages@v4 locates the artifact
-#              reliably on every push to main.
+# @details     Uses the standard two-job build -> deploy pattern so the
+#              github-pages artifact is finalized before deploy-pages@v4 runs.
 ##
 
 name: Deploy GitHub Pages & Doxygen Docs
@@ -27,17 +26,10 @@ concurrency:
   group: "pages"
   cancel-in-progress: false
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 jobs:
-  build-and-deploy:
-    name: Verify Assets, Build Doxygen & Deploy Pages
+  build:
+    name: Verify Assets & Build Doxygen
     runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -61,18 +53,19 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Package docs into Pages tar archive
-        run: |
-          mkdir -p _pages_pkg
-          tar --dereference --hard-dereference -cvf _pages_pkg/artifact.tar -C docs .
-
       - name: Upload GitHub Pages artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-pages-artifact@v3
         with:
-          name: github-pages
-          path: _pages_pkg/artifact.tar
-          retention-days: 1
+          path: docs
 
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
