@@ -554,6 +554,68 @@ code {
   gap: 12px;
 }
 
+.ordnance-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 22px;
+}
+
+.notice {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 4px;
+  padding: 11px 14px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.notice strong {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+}
+
+.notice-warning {
+  border-left-color: var(--red);
+  background: rgba(204, 34, 34, 0.12);
+}
+
+.notice-warning strong {
+  color: #ff8c8c;
+}
+
+.notice-updates {
+  border-left-color: var(--amber);
+  background: rgba(255, 176, 0, 0.09);
+}
+
+.notice-updates strong {
+  color: var(--amber);
+}
+
+.notice-testers {
+  border-left-color: var(--green);
+  background: rgba(51, 204, 102, 0.09);
+}
+
+.notice-testers strong {
+  color: var(--green);
+}
+
+.notice-testers a {
+  color: var(--amber);
+  font-family: var(--mono);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.notice-testers a:hover {
+  color: #ffffff;
+}
+
 @media (max-width: 860px) {
   .hero-grid, .sim-grid {
     grid-template-columns: 1fr;
